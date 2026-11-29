@@ -27,6 +27,20 @@ jobs:
       - name: Scan Terraform source
         shell: bash
         run: |
+          cat > terraform/checkov-gate-test.tf <<'EOF'
+          resource "aws_security_group" "checkov_gate_test" {
+            name        = "checkov-gate-test"
+            description = "Synthetic CI test for public SSH"
+
+            ingress {
+              description = "Synthetic public SSH rule"
+              from_port   = 22
+              to_port     = 22
+              protocol    = "tcp"
+              cidr_blocks = ["0.0.0.0/0"]
+            }
+          }
+          EOF
           checkov --directory terraform --framework terraform \
             --skip-download --soft-fail \
             --hard-fail-on CKV_AWS_24,CKV_AWS_25 \
