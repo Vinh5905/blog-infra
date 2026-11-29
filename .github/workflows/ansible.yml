@@ -1,0 +1,43 @@
+name: Ansible CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    name: Ansible syntax gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install Ansible dependencies
+        run: |
+          python -m pip install -r ansible/requirements-controller.txt
+          ansible-galaxy collection install -r ansible/requirements.yml
+
+      - name: Check playbook syntax
+        shell: bash
+        run: |
+          inventory="$RUNNER_TEMP/ansible-ci.ini"
+          printf '%s\n' \
+            '[role_control_plane]' \
+            'ci-control-plane ansible_connection=local' \
+            '[role_worker]' \
+            'ci-worker ansible_connection=local' > "$inventory"
+
+          for playbook in ansible/playbooks/*.yml; do
+            printf '\nChecking %s\n' "$playbook"
+            ansible-playbook -i "$inventory" --syntax-check "$playbook"
+          done
