@@ -1,9 +1,22 @@
+configs:
+  params:
+    server.insecure: true
+
 server:
   service:
     type: ClusterIP
 
   ingress:
-    enabled: false
+    enabled: true
+    controller: generic
+    ingressClassName: traefik
+    hostname: dev.blogapp.todicode.tech
+    path: /api/webhook
+    pathType: Exact
+    tls: false
+    annotations:
+      traefik.ingress.kubernetes.io/router.entrypoints: web
+      traefik.ingress.kubernetes.io/router.priority: "200"
 
 repoServer:
   imagePullSecrets:
