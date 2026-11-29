@@ -3,16 +3,13 @@ name: Checkov Terraform
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "terraform/**"
-      - ".github/workflows/checkov.yml"
 
 permissions:
   contents: read
 
 jobs:
   checkov:
-    name: Checkov Terraform baseline
+    name: Checkov Terraform gate
     runs-on: ubuntu-24.04
 
     steps:
@@ -31,7 +28,14 @@ jobs:
         shell: bash
         run: |
           checkov --directory terraform --framework terraform \
-            --skip-download --soft-fail --output json > checkov-terraform.json
+            --skip-download --soft-fail \
+            --hard-fail-on CKV_AWS_24,CKV_AWS_25 \
+            --output json > checkov-terraform.json
+
+      - name: Summarize Checkov report
+        if: always()
+        shell: bash
+        run: |
           jq -e '.summary | select(.parsing_errors == 0 and .resource_count > 0)' \
             checkov-terraform.json | tee -a "$GITHUB_STEP_SUMMARY"
 
