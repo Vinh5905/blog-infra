@@ -1,0 +1,63 @@
+---
+- name: Configure parallel image pulls for new dev nodes
+  hosts: role_control_plane
+  become: true
+  gather_facts: false
+
+  vars:
+    kubelet_image_pull_settings:
+      serializeImagePulls: false
+      maxParallelImagePulls: 2
+
+  tasks:
+    - name: Verify dev control plane inventory
+      ansible.builtin.assert:
+        that:
+          - groups.get('role_control_plane', []) | length == 1
+          - ec2_tags.Project == 'blogapp'
+          - ec2_tags.Environment == 'dev'
+          - ec2_tags.Role == 'control-plane'
+
+    - name: Read the current kubelet ConfigMap
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/kubectl
+          - --kubeconfig=/etc/kubernetes/admin.conf
+          - --request-timeout=15s
+          - -n
+          - kube-system
+          - get
+          - configmap
+          - kubelet-config
+          - -o
+          - json
+      register: kubelet_configmap
+      changed_when: false
+      check_mode: false
+
+    - name: Update image pull settings while preserving other settings
+      vars:
+        current_kubelet: >-
+          {{ (kubelet_configmap.stdout | from_json)['data']['kubelet']
+             | from_yaml }}
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/kubectl
+          - --kubeconfig=/etc/kubernetes/admin.conf
+          - --request-timeout=15s
+          - -n
+          - kube-system
+          - patch
+          - configmap
+          - kubelet-config
+          - --type=merge
+          - --patch
+          - >-
+            {{ {'data': {'kubelet':
+                 (current_kubelet
+                  | combine(kubelet_image_pull_settings)
+                  | to_nice_yaml(indent=2, sort_keys=false))}}
+               | to_json }}
+      when: >-
+        (current_kubelet | combine(kubelet_image_pull_settings))
+        != current_kubelet

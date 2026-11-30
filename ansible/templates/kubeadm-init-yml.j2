@@ -76,7 +76,6 @@ nodeRegistration:
       value: external
     - name: node-ip
       value: "{{ private_ip_address }}"
-
 ---
 apiVersion: kubelet.config.k8s.io/v1beta1
 kind: KubeletConfiguration
@@ -84,3 +83,5 @@ kind: KubeletConfiguration
 cgroupDriver: systemd
 rotateCertificates: true
 serverTLSBootstrap: true
+serializeImagePulls: false
+maxParallelImagePulls: 2
