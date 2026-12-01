@@ -28,6 +28,13 @@
       check_mode: false
       failed_when: clock_sync.rc != 0 or clock_sync.stdout | trim != 'yes'
 
+    - name: Use the regional Ubuntu security mirror
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list.d/ubuntu.sources
+        regexp: 'https?://security\.ubuntu\.com/ubuntu/?'
+        replace: "{{ ubuntu_security_mirror }}"
+        backup: true
+
     - name: Refresh Ubuntu package lists
       ansible.builtin.apt:
         update_cache: true

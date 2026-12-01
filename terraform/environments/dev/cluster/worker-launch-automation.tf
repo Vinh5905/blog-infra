@@ -54,22 +54,29 @@ resource "aws_iam_role_policy" "worker_launch_automation_read" {
 }
 
 resource "aws_ssm_document" "worker_launch" {
-  name            = "BlogAppDevWorkerLaunch"
+  for_each = local.worker_pools
+
+  name            = "BlogAppDevWorkerLaunch${each.value.suffix}"
   document_type   = "Automation"
   document_format = "YAML"
 
   content = templatefile("${path.module}/ssm/worker-launch.yml.tftpl", {
-    automation_role_arn            = aws_iam_role.worker_launch_automation.arn
-    worker_asg_name                = module.workers.autoscaling_group_name
-    worker_launch_template_id      = module.workers.launch_template_id
+    automation_role_arn = aws_iam_role.worker_launch_automation.arn
+
+    worker_asg_name = module.workers[each.key].autoscaling_group_name
+
+    worker_launch_template_id = module.workers[each.key].launch_template_id
+
     worker_launch_template_version = local.worker_launch_template_version
     worker_launch_hook_name        = local.worker_launch_hook_name
+
     worker_tag_filters = jsonencode([
       for key, value in local.worker_tags : {
         Name   = "tag:${key}"
         Values = [value]
       }
     ])
+
     worker_launch_lock_table_name = aws_dynamodb_table.worker_launch_locks.name
     automation_instance_id        = module.automation.id
     bootstrap_document_name       = aws_ssm_document.bootstrap_worker.name
@@ -80,11 +87,16 @@ resource "aws_ssm_document" "worker_launch" {
 data "aws_iam_policy_document" "worker_launch_automation_lifecycle" {
   statement {
     effect = "Allow"
+
     actions = [
       "autoscaling:RecordLifecycleActionHeartbeat",
       "autoscaling:CompleteLifecycleAction",
     ]
-    resources = [module.workers.autoscaling_group_arn]
+
+    resources = [
+      for pool in module.workers :
+      pool.autoscaling_group_arn
+    ]
   }
 
   statement {

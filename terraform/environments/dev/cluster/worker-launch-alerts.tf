@@ -1,5 +1,7 @@
 resource "aws_cloudwatch_event_rule" "worker_launch_failure" {
-  name        = "blogapp-dev-worker-launch-failure"
+  for_each = local.worker_pools
+
+  name        = "blogapp-dev-worker-launch-failure${each.value.suffix}"
   description = "Match failed or timed-out dev worker launch executions"
   state       = "ENABLED"
 
@@ -10,8 +12,11 @@ resource "aws_cloudwatch_event_rule" "worker_launch_failure" {
     region        = [var.aws_region]
 
     detail = {
-      Definition = [aws_ssm_document.worker_launch.name]
-      Status     = ["Failed", "TimedOut"]
+      Definition = [
+        aws_ssm_document.worker_launch[each.key].name
+      ]
+
+      Status = ["Failed", "TimedOut"]
     }
   })
 }
@@ -32,7 +37,11 @@ data "aws_iam_policy_document" "worker_launch_alerts_assume_role" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [aws_cloudwatch_event_rule.worker_launch_failure.arn]
+
+      values = [
+        for rule in aws_cloudwatch_event_rule.worker_launch_failure :
+        rule.arn
+      ]
     }
 
     condition {
@@ -62,7 +71,9 @@ resource "aws_iam_role_policy" "worker_launch_alerts_publish" {
 }
 
 resource "aws_cloudwatch_event_target" "worker_launch_alerts" {
-  rule      = aws_cloudwatch_event_rule.worker_launch_failure.name
+  for_each = local.worker_pools
+
+  rule      = aws_cloudwatch_event_rule.worker_launch_failure[each.key].name
   target_id = "PublishWorkerLaunchAlert"
   arn       = aws_sns_topic.worker_launch_alerts.arn
   role_arn  = aws_iam_role.worker_launch_alerts.arn
@@ -83,12 +94,15 @@ resource "aws_cloudwatch_event_target" "worker_launch_alerts" {
     JSON
   }
 
-  depends_on = [aws_iam_role_policy.worker_launch_alerts_publish]
+  depends_on = [
+    aws_iam_role_policy.worker_launch_alerts_publish
+  ]
 }
 
-# ------------------------------------------------------------
 resource "aws_cloudwatch_metric_alarm" "worker_launch_repeated_failures" {
-  alarm_name        = "blogapp-dev-worker-launch-repeated-failures"
+  for_each = local.worker_pools
+
+  alarm_name        = "blogapp-dev-worker-launch-repeated-failures${each.value.suffix}"
   alarm_description = "At least 3 dev worker launch failure events in 15 minutes"
 
   namespace   = "AWS/Events"
@@ -96,7 +110,7 @@ resource "aws_cloudwatch_metric_alarm" "worker_launch_repeated_failures" {
   statistic   = "Sum"
 
   dimensions = {
-    RuleName = aws_cloudwatch_event_rule.worker_launch_failure.name
+    RuleName = aws_cloudwatch_event_rule.worker_launch_failure[each.key].name
   }
 
   period              = 900

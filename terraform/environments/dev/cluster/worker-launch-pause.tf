@@ -1,14 +1,18 @@
 resource "aws_iam_role" "worker_launch_pause" {
   name               = "blogapp-dev-worker-launch-pause"
-  description        = "Execution role for pausing launches in the dev worker ASG"
+  description        = "Execution role for pausing launches in dev worker ASGs"
   assume_role_policy = data.aws_iam_policy_document.worker_launch_automation_assume_role.json
 }
 
 data "aws_iam_policy_document" "worker_launch_pause" {
   statement {
-    effect    = "Allow"
-    actions   = ["autoscaling:SuspendProcesses"]
-    resources = [module.workers.autoscaling_group_arn]
+    effect  = "Allow"
+    actions = ["autoscaling:SuspendProcesses"]
+
+    resources = [
+      for pool in module.workers :
+      pool.autoscaling_group_arn
+    ]
   }
 }
 
@@ -19,21 +23,26 @@ resource "aws_iam_role_policy" "worker_launch_pause" {
 }
 
 resource "aws_ssm_document" "worker_launch_pause" {
-  name            = "BlogAppDevPauseWorkerLaunch"
+  for_each = local.worker_pools
+
+  name            = "BlogAppDevPauseWorkerLaunch${each.value.suffix}"
   document_type   = "Automation"
   document_format = "YAML"
 
   content = templatefile("${path.module}/ssm/pause-worker-launch.yml.tftpl", {
     automation_role_arn = aws_iam_role.worker_launch_pause.arn
-    worker_asg_name     = module.workers.autoscaling_group_name
+    worker_asg_name     = module.workers[each.key].autoscaling_group_name
   })
 
-  depends_on = [aws_iam_role_policy.worker_launch_pause]
+  depends_on = [
+    aws_iam_role_policy.worker_launch_pause
+  ]
 }
 
-# ------------------------------------------------------------
 resource "aws_cloudwatch_event_rule" "worker_launch_pause" {
-  name        = "blogapp-dev-worker-launch-pause"
+  for_each = local.worker_pools
+
+  name        = "blogapp-dev-worker-launch-pause${each.value.suffix}"
   description = "Pause dev worker launches when the repeated failures alarm enters ALARM"
   state       = "ENABLED"
 
@@ -42,7 +51,10 @@ resource "aws_cloudwatch_event_rule" "worker_launch_pause" {
     "detail-type" = ["CloudWatch Alarm State Change"]
     account       = [var.aws_account_id]
     region        = [var.aws_region]
-    resources     = [aws_cloudwatch_metric_alarm.worker_launch_repeated_failures.arn]
+
+    resources = [
+      aws_cloudwatch_metric_alarm.worker_launch_repeated_failures[each.key].arn
+    ]
 
     detail = {
       state = {
@@ -52,7 +64,6 @@ resource "aws_cloudwatch_event_rule" "worker_launch_pause" {
   })
 }
 
-# ------------------------------------------------------------
 data "aws_iam_policy_document" "worker_launch_pause_eventbridge_assume_role" {
   statement {
     effect  = "Allow"
@@ -66,7 +77,11 @@ data "aws_iam_policy_document" "worker_launch_pause_eventbridge_assume_role" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [aws_cloudwatch_event_rule.worker_launch_pause.arn]
+
+      values = [
+        for rule in aws_cloudwatch_event_rule.worker_launch_pause :
+        rule.arn
+      ]
     }
 
     condition {
@@ -87,10 +102,15 @@ data "aws_iam_policy_document" "worker_launch_pause_eventbridge_invoke" {
     effect  = "Allow"
     actions = ["ssm:StartAutomationExecution"]
 
-    resources = [
-      "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:document/${aws_ssm_document.worker_launch_pause.name}",
-      "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:automation-execution/*",
-    ]
+    resources = concat(
+      [
+        for document in aws_ssm_document.worker_launch_pause :
+        "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:document/${document.name}"
+      ],
+      [
+        "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:automation-execution/*"
+      ],
+    )
   }
 
   statement {
@@ -113,10 +133,13 @@ resource "aws_iam_role_policy" "worker_launch_pause_eventbridge_invoke" {
 }
 
 resource "aws_cloudwatch_event_target" "worker_launch_pause" {
-  rule      = aws_cloudwatch_event_rule.worker_launch_pause.name
+  for_each = local.worker_pools
+
+  rule      = aws_cloudwatch_event_rule.worker_launch_pause[each.key].name
   target_id = "PauseWorkerLaunchAutomation"
-  arn       = aws_ssm_document.worker_launch_pause.arn
+  arn       = aws_ssm_document.worker_launch_pause[each.key].arn
   role_arn  = aws_iam_role.worker_launch_pause_eventbridge.arn
+
   input = jsonencode({
     Trigger = ["CloudWatchAlarm"]
   })
@@ -126,5 +149,7 @@ resource "aws_cloudwatch_event_target" "worker_launch_pause" {
     maximum_retry_attempts       = 2
   }
 
-  depends_on = [aws_iam_role_policy.worker_launch_pause_eventbridge_invoke]
+  depends_on = [
+    aws_iam_role_policy.worker_launch_pause_eventbridge_invoke
+  ]
 }
