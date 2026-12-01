@@ -48,3 +48,28 @@ variable "worker_bootstrap_commit" {
     error_message = "worker_bootstrap_commit must be a full 40-character Git SHA."
   }
 }
+
+variable "worker_min_size_by_az" {
+  description = "Minimum workers per AZ; normally 1, or 0 during staged creation/shutdown"
+  type        = map(number)
+
+  default = {
+    "ap-southeast-1a" = 1
+    "ap-southeast-1b" = 1
+  }
+
+  validation {
+    condition = (
+      toset(keys(var.worker_min_size_by_az)) == toset([
+        "ap-southeast-1a",
+        "ap-southeast-1b",
+      ]) &&
+      alltrue([
+        for count in values(var.worker_min_size_by_az) :
+        count >= 0 && count <= 2 && floor(count) == count
+      ])
+    )
+
+    error_message = "Set exactly ap-southeast-1a and ap-southeast-1b, each to an integer from 0 to 2."
+  }
+}

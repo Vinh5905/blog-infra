@@ -14,10 +14,13 @@ resource "aws_cloudwatch_event_rule" "worker_termination" {
     region        = [var.aws_region]
 
     detail = {
-      AutoScalingGroupName = [module.workers.autoscaling_group_name]
-      LifecycleHookName    = [local.worker_termination_hook_name]
-      LifecycleTransition  = ["autoscaling:EC2_INSTANCE_TERMINATING"]
-      Destination          = ["EC2"]
+      AutoScalingGroupName = [
+        for pool in module.workers :
+        pool.autoscaling_group_name
+      ]
+      LifecycleHookName   = [local.worker_termination_hook_name]
+      LifecycleTransition = ["autoscaling:EC2_INSTANCE_TERMINATING"]
+      Destination         = ["EC2"]
     }
   })
 }

@@ -64,11 +64,16 @@ data "aws_iam_policy_document" "worker_termination_handler_permissions" {
   statement {
     sid    = "ManageDevWorkerLifecycleAction"
     effect = "Allow"
+
     actions = [
       "autoscaling:RecordLifecycleActionHeartbeat",
       "autoscaling:CompleteLifecycleAction",
     ]
-    resources = [module.workers.autoscaling_group_arn]
+
+    resources = [
+      for pool in module.workers :
+      pool.autoscaling_group_arn
+    ]
   }
 }
 

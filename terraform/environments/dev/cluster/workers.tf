@@ -1,5 +1,18 @@
 locals {
   worker_launch_template_version = "1"
+
+  worker_pools = {
+    "ap-southeast-1a" = {
+      name   = "blogapp-dev-workers"
+      suffix = ""
+    }
+
+    "ap-southeast-1b" = {
+      name   = "blogapp-dev-workers-1b"
+      suffix = "-1b"
+    }
+  }
+
   worker_tags = {
     Project                             = "blogapp"
     Environment                         = "dev"
@@ -10,15 +23,20 @@ locals {
 }
 
 module "workers" {
+  for_each = local.worker_pools
+
   source  = "terraform-aws-modules/autoscaling/aws"
   version = "9.3.2"
 
-  name                = "blogapp-dev-workers"
-  vpc_zone_identifier = local.foundation.private_subnet_ids
+  name = each.value.name
 
-  min_size                        = 0
-  max_size                        = 4
-  desired_capacity                = 0
+  vpc_zone_identifier = [
+    local.foundation.subnets_by_az[each.key].private_subnet_id
+  ]
+
+  min_size                        = var.worker_min_size_by_az[each.key]
+  max_size                        = 2
+  desired_capacity                = var.worker_min_size_by_az[each.key]
   ignore_desired_capacity_changes = true
   health_check_type               = "EC2"
 
@@ -67,6 +85,7 @@ module "workers" {
 
   autoscaling_group_tags = merge(local.worker_tags, {
     "aws-node-termination-handler/managed" = "true"
+    WorkerAZ                               = each.key
   })
 }
 

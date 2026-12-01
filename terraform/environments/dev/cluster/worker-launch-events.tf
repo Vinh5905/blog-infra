@@ -3,7 +3,9 @@ locals {
 }
 
 resource "aws_cloudwatch_event_rule" "worker_launch" {
-  name        = "blogapp-dev-worker-launch"
+  for_each = local.worker_pools
+
+  name        = "blogapp-dev-worker-launch${each.value.suffix}"
   description = "Match new BlogApp dev workers entering the launch lifecycle hook"
   state       = "ENABLED"
 
@@ -14,9 +16,12 @@ resource "aws_cloudwatch_event_rule" "worker_launch" {
     region        = [var.aws_region]
 
     detail = {
-      AutoScalingGroupName = [module.workers.autoscaling_group_name]
-      LifecycleHookName    = [local.worker_launch_hook_name]
-      LifecycleTransition  = ["autoscaling:EC2_INSTANCE_LAUNCHING"]
+      AutoScalingGroupName = [
+        module.workers[each.key].autoscaling_group_name
+      ]
+
+      LifecycleHookName   = [local.worker_launch_hook_name]
+      LifecycleTransition = ["autoscaling:EC2_INSTANCE_LAUNCHING"]
     }
   })
 }
@@ -34,7 +39,11 @@ data "aws_iam_policy_document" "worker_launch_eventbridge_assume_role" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [aws_cloudwatch_event_rule.worker_launch.arn]
+
+      values = [
+        for rule in aws_cloudwatch_event_rule.worker_launch :
+        rule.arn
+      ]
     }
 
     condition {
@@ -56,10 +65,15 @@ data "aws_iam_policy_document" "worker_launch_eventbridge_invoke" {
     effect  = "Allow"
     actions = ["ssm:StartAutomationExecution"]
 
-    resources = [
-      "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:document/${aws_ssm_document.worker_launch.name}",
-      "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:automation-execution/*",
-    ]
+    resources = concat(
+      [
+        for document in aws_ssm_document.worker_launch :
+        "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:document/${document.name}"
+      ],
+      [
+        "arn:aws:ssm:${var.aws_region}:${var.aws_account_id}:automation-execution/*"
+      ],
+    )
   }
 
   statement {
@@ -83,9 +97,11 @@ resource "aws_iam_role_policy" "worker_launch_eventbridge_invoke" {
 }
 
 resource "aws_cloudwatch_event_target" "worker_launch" {
-  rule      = aws_cloudwatch_event_rule.worker_launch.name
+  for_each = local.worker_pools
+
+  rule      = aws_cloudwatch_event_rule.worker_launch[each.key].name
   target_id = "StartWorkerLaunchAutomation"
-  arn       = aws_ssm_document.worker_launch.arn
+  arn       = aws_ssm_document.worker_launch[each.key].arn
   role_arn  = aws_iam_role.worker_launch_eventbridge.arn
 
   input_transformer {
@@ -102,5 +118,7 @@ resource "aws_cloudwatch_event_target" "worker_launch" {
     JSON
   }
 
-  depends_on = [aws_iam_role_policy.worker_launch_eventbridge_invoke]
+  depends_on = [
+    aws_iam_role_policy.worker_launch_eventbridge_invoke
+  ]
 }
