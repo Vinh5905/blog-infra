@@ -1,8 +1,63 @@
+global:
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/part-of: argocd
+
+controller:
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+
+redis:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+dex:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+applicationSet:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+notifications:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
 configs:
   params:
     server.insecure: true
 
 server:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
   service:
     type: ClusterIP
 
@@ -19,6 +74,13 @@ server:
       traefik.ingress.kubernetes.io/router.priority: "200"
 
 repoServer:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+
   imagePullSecrets:
     - name: argocd-cmp-ghcr
 
@@ -38,6 +100,14 @@ repoServer:
       image: ghcr.io/vinh5905/blogapp-argocd-cmp@sha256:838fb578899563fd8ec719afda72144f26a6c3b623aa10d1ff7358ac7338564c
       command:
         - /var/run/argocd/argocd-cmp-server
+
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          memory: 256Mi
+
       securityContext:
         runAsNonRoot: true
         runAsUser: 999
