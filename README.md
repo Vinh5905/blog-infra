@@ -1,8 +1,12 @@
 # blog-infra
 
+[Năm chặng chính thức để chốt dev](docs/ke-hoach-hoan-thien-dev.md) gồm phục hồi dữ liệu, GitOps Automation, truy cập dashboard qua Zero Trust, Cloudflare Security và nghiệm thu tổng hợp.
+
 Repository hạ tầng AWS và bootstrap Kubernetes cho BlogApp, hướng tới môi trường dev dùng **kubeadm trên EC2**.
 
-Cập nhật kế hoạch ngày **18/11/2026**. Terraform/Ansible và GitOps nền đã có kết quả từ các phiên trước, source CI đã publish image ứng dụng và migration. Điểm tiếp tục là cấu hình RDS thật, ba Flyway Job và lần phát hành BlogApp trên dev. Lộ trình đã tích hợp Checkov, webhook/auto-sync Argo CD, Alloy dùng chung cho log/trace, HPA/Cluster Autoscaler và backup/restore. Đọc [kế hoạch hoàn thiện dev](docs/ke-hoach-hoan-thien-dev.md) trước, rồi đối chiếu [tiến độ](docs/tien-do-dev.md) để phân biệt bằng chứng đã nhận với trạng thái cần kiểm tra lại.
+**Dev ngày 12/12/2026 · main `a4fdff3`**. Cụm kubeadm trên EC2 đã chạy BlogApp qua HTTPS. Sau [bài thử tăng và giảm worker](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cluster-autoscaler.md), cụm còn một control plane và hai worker Ready, mỗi AZ một worker. Smoke HTTPS sau scale-in đạt. Đây là số liệu tại lần nghiệm thu, không phải trạng thái AWS theo thời gian thực.
+
+Đọc [tiến độ và giới hạn](docs/tien-do-dev.md) trước khi thao tác. Việc tiếp theo là [thử phục hồi tách biệt](docs/04-nghiem-thu-va-van-hanh.md) và ghi thời gian, điểm dữ liệu khôi phục được.
 
 ## Tài liệu và thứ tự đọc
 
@@ -24,15 +28,15 @@ Các tài liệu bổ trợ được giữ cùng trong `docs/`, gồm [Terraform
 
 Tài liệu gốc dùng tên dự kiến `blogapp-infra` và `blogapp-gitops`; tên thực tế hiện nay là **`blog-infra`** và **`blog-gitops`**. Các đường dẫn checkout cũ trong bài thực hành cần đổi sang checkout hiện tại trước khi dùng lệnh. Những đoạn nói “chưa tạo repo” ghi lại trạng thái khi biên soạn, không phải yêu cầu tạo thêm một repo infra.
 
-## Quy trình triển khai dự kiến
+## Thứ tự triển khai và phạm vi từng chặng
 
 1. **D0–D1:** chốt account/profile, domain, budget và versions; bootstrap S3/KMS remote state, versioning và locking. Bootstrap, foundation và cluster có state key riêng.
 2. **D2–D3:** Terraform tạo VPC/subnets, IAM, buckets, RDS, ALB public, NLB API private, automation host, control plane và worker ASG khởi đầu bằng 0. Foundation và cluster là hai root/state riêng; foundation không phụ thuộc ngược cluster.
 3. **D4–D6:** Ansible chạy từ automation host qua SSM, cấu hình OS/runtime, kubeadm init, Calico/CCM và workload identity. Hoàn thiện launch workflow trước khi tăng ASG lên hai worker; kiểm DNS, topology, storage và kubelet TLS/resource metrics theo các cổng bootstrap/GitOps.
 4. **D7–D9:** bootstrap Argo CD/CMP; GitOps cài platform. Chuẩn bị DB/users và config/secrets trước, chạy migration Jobs rồi triển khai đủ năm workload bằng digest: frontend, gateway, auth, post và comment.
-5. **D10–D12:** thêm Checkov cho infra/GitOps, webhook và auto-sync; triển khai metrics/logs/traces với Alloy nhận log/trace; thử blue-green/promote/abort/revert, HPA → Cluster Autoscaler → ASG tự join/drain, backup/restore và lưu evidence nghiệm thu.
+5. **D10–D12:** đã có observability, Analysis bốn Java service, HPA Gateway và Cluster Autoscaler. Còn thử khôi phục, rà soát failure path và tổng hợp bằng chứng cuối kỳ.
 
-Đường request dự kiến: Internet → ALB HTTPS → Traefik NodePort → frontend hoặc gateway `/api` → business services → RDS MySQL với ba database logic. Quản trị cluster đi qua SSM/automation host và NLB private.
+Đường request dev: Internet → ALB HTTPS → Traefik NodePort → frontend hoặc gateway `/api` → business services → RDS MySQL với ba database logic. Quản trị cluster đi qua SSM/automation host và NLB private.
 
 ## Các điểm cần giữ khi hiện thực
 

@@ -1,5 +1,7 @@
 # Terraform — Từ AWS trống đến nền tảng dev của BlogApp
 
+**Đối chiếu 12/12/2026.** Khi review plan, dùng [hai worker pool](worker-pools-per-az.md), [workers.tf](../terraform/environments/dev/cluster/workers.tf) và [IAM của Autoscaler](../terraform/environments/dev/cluster/cluster-autoscaler-iam.tf). Nếu plan đề nghị thay ASG hoặc reset desired ngoài chủ đích, dừng để đối chiếu state, biến và phiên bản module trước khi apply.
+
 Đọc [README](README.md) và [tiến độ dev](tien-do-dev.md) trước. **Các block HCL trong chương là ví dụ thiết kế.** Implementation đã có ở `bootstrap/state/` và `terraform/environments/dev/{foundation,cluster}/`; người vận hành đã gửi kết quả apply. Khi thao tác, dùng các file `.tf`, biến, lockfile và plan mới của checkout hiện tại. Phần ví dụ trong chương không phải nhật ký mọi lệnh đã chạy.
 
 ## 1. Hiểu đúng module Registry

@@ -1,6 +1,6 @@
 # GitOps — Từ cluster dev đến BlogApp được phát hành và quan sát được
 
-Phụ thuộc [Terraform](01-terraform.md) và [Ansible/kubeadm](02-ansible-kubeadm.md). Argo CD được bootstrap qua playbook `50`, chart `10.17.1`, app `v3.6.1`. Cập nhật 18/11/2026 đã có bằng chứng root/projects, CMP/SOPS, Rollouts, CSI, Metrics Server và Traefik, cùng CI publish image ứng dụng/migration. Chart app hiện cần hoàn thiện config thật, migration Job và năm workload. Đọc [kế hoạch hoàn thiện dev](ke-hoach-hoan-thien-dev.md) để chọn bước tiếp theo và [tiến độ dev](tien-do-dev.md) để biết giới hạn kiểm chứng.
+Argo CD được bootstrap qua playbook 50. Đến 12/12/2026, config và app đã sync, ba Flyway Job chạy PreSync, năm workload dùng image theo digest. Đã kiểm [Analysis](https://github.com/Vinh5905/blog-gitops/blob/main/docs/bluegreen-analysis.md), [HPA](https://github.com/Vinh5905/blog-gitops/blob/main/docs/gateway-hpa-bluegreen.md) và [Autoscaler](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cluster-autoscaler.md). Ví dụ trong chương ghi lại thứ tự bootstrap. Xem [tiến độ](tien-do-dev.md) trước khi thay đổi cluster.
 
 ## 1. Phải làm thêm gì ngoài infrastructure repo?
 
@@ -95,7 +95,7 @@ spec:
       kind: NetworkPolicy
 ```
 
-Đây là whitelist khởi đầu; thêm HPA/PDB/ResourceQuota/Deployment khi chart thực sự render chúng. Namespace tạo bởi platform trước, app project không có quyền tạo Namespace cluster-scoped. AppProject giới hạn repo/destination/kinds nhưng không tự cô lập mọi đường dẫn trong cùng repo hoặc ngăn người có quyền commit sửa plugin input. CODEOWNERS, branch protection, Argo RBAC và CMP trust boundary vẫn cần thiết.
+Whitelist ở trên minh họa giai đoạn đầu. AppProject dev đã cho phép HorizontalPodAutoscaler. Với Gateway, Argo CD bỏ qua /spec/replicas và bật RespectIgnoreDifferences để HPA quản lý trường này. Không ghi đè project hiện tại bằng ví dụ rút gọn.
 
 ## 3. D7 — SOPS + age + Config Management Plugin
 

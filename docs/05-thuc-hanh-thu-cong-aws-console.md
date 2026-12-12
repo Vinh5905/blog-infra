@@ -1,5 +1,7 @@
 # BlogApp dev — Thực hành thủ công AWS Console từ đầu đến HTTPS và GitOps
 
+**Bài lab độc lập.** Môi trường [dev ngày 12/12/2026](tien-do-dev.md) dùng Terraform, Ansible và GitOps với hai ASG. Không chạy các bước tạo tài nguyên thủ công này trên môi trường đã quản lý bằng IaC.
+
 Ngày biên soạn và kiểm nguồn: **18/10/2026**. Cập nhật CIDR theo VPC bạn đang dùng: **19/10/2026**. Thực hiện trên **AWS Console và terminal EC2**, không dùng Terraform/Ansible trong bài này. Bạn đã chọn có tên miền và triển khai HTTPS với ACM.
 
 ## 0. Đọc trước: kết quả và quy tắc thực hành
@@ -88,7 +90,7 @@ Các hostname `example.com` trong lời giải thích là ví dụ, không dùng
 ### Lấy code theo một trong hai cách
 
 - Toàn bộ nội dung từng file có ở **phụ lục cuối tài liệu**, với lệnh `cat > file` đầy đủ.
-- Hoặc dùng [gói code ZIP](manual-aws/blogapp-manual-code.zip), upload vào S3 ở bước 4 và tải trên các máy. Các script trong ZIP trùng phần phụ lục. Không có Terraform hay script tự tạo tài nguyên AWS.
+- Repo hiện không kèm gói ZIP. Dùng mã trong phụ lục. Các bước upload S3 chỉ áp dụng khi tự đóng gói các script và kiểm tra nội dung trước.
 
 Các bước bên dưới dùng thư mục `$HOME/blogapp-manual` trên **từng EC2**, mỗi máy có một HOME riêng. Trên tất cả phiên Session Manager, dùng `sudo -iu ubuntu` để tránh lẫn `ssm-user`, root và ubuntu.
 
@@ -952,7 +954,7 @@ Record kiểm cục bộ/checksum/code ZIP được chèn ngay sau phần này. 
 
 Cập nhật CIDR ngày 19/10/2026: đã kiểm lại cú pháp, render-only NetworkPolicy tới hai subnet DB `10.0.20.0/24`/`10.0.21.0/24` và tính đồng nhất code/ZIP/phụ lục. Các kết quả Helm/schema/source tests ở trên là kết quả của lần kiểm 18/10/2026.
 
-Chưa chạy provisioning AWS, kubeadm trên EC2, RDS/Flyway thật, Maven/container builds, publish GHCR hoặc HTTPS end-to-end trong lần biên soạn. Các lệnh thực hiện chúng đã có đầy đủ; chỉ đánh dấu thành công sau khi bạn chạy và lưu kết quả. [Record máy đọc được](manual-aws/verification.json).
+Chưa chạy provisioning AWS, kubeadm trên EC2, RDS/Flyway thật, Maven/container builds, publish GHCR hoặc HTTPS end-to-end trong lần biên soạn. Các lệnh thực hiện chúng đã có đầy đủ; chỉ đánh dấu thành công sau khi bạn chạy và lưu kết quả. Bản ghi verification.json của bài lab không đi kèm repo.
 
 **SHA256 gói ZIP:** `ac7035a78318407b4e932a693e30392dc96673ff8173a9bddedf05fb8e94521b`.
 
