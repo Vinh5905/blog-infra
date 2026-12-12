@@ -145,7 +145,7 @@ Ngưỡng p95/error/SLO trong thiết kế gốc là mục tiêu khởi đầu, 
 
 ## 6. D12 — Backup và restore
 
-**Trạng thái 12/12.** Preflight đã thấy backup RDS với retention một ngày. Trước khi thử, kiểm tra lại snapshot, cửa sổ PITR, quyền giải mã và dự toán tài nguyên tạm. Chưa có RPO/RTO thực đo.
+**Trạng thái 12/12.** RDS PITR đạt trên DB riêng, mất 18 phút 34 giây đến available. Đã kiểm tra dữ liệu mốc, Flyway và smoke. Chưa đo RPO/RTO toàn hệ thống. Xem [tổng kết](tien-do-dev.md), [phục hồi state](runbooks/03-terraform-state-recovery.md) và [phục hồi SOPS](runbooks/04-sops-recovery.md).
 
 ### Phiếu nghiệm thu cho từng lần khôi phục
 
