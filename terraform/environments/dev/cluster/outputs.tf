@@ -22,3 +22,8 @@ output "worker_autoscaling_groups" {
     }
   }
 }
+
+output "cluster_autoscaler_role_arn" {
+  description = "IAM role ARN for the dev Kubernetes Cluster Autoscaler"
+  value       = aws_iam_role.cluster_autoscaler.arn
+}
