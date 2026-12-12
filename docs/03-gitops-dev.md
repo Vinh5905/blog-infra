@@ -1,6 +1,6 @@
 # GitOps — Từ cluster dev đến BlogApp được phát hành và quan sát được
 
-Phụ thuộc [Terraform](01-terraform.md) và [Ansible/kubeadm](02-ansible-kubeadm.md). Argo CD cơ bản đã cài bằng playbook `50`, chart `10.17.1`, app `v3.6.1`; người vận hành xác nhận kết nối repo `https://github.com/Vinh5905/blog-gitops.git` thành công qua UI. Repo GitOps hiện chỉ có README trong lần rà 13/11/2026. CMP, platform, migration và các Application ở dưới vẫn là thiết kế cần thực hiện. CI candidate đủ năm image là đầu vào trước khi triển khai app. Xem [tiến độ dev](tien-do-dev.md).
+Phụ thuộc [Terraform](01-terraform.md) và [Ansible/kubeadm](02-ansible-kubeadm.md). Argo CD được bootstrap qua playbook `50`, chart `10.17.1`, app `v3.6.1`. Cập nhật 18/11/2026 đã có bằng chứng root/projects, CMP/SOPS, Rollouts, CSI, Metrics Server và Traefik, cùng CI publish image ứng dụng/migration. Chart app hiện cần hoàn thiện config thật, migration Job và năm workload. Đọc [kế hoạch hoàn thiện dev](ke-hoach-hoan-thien-dev.md) để chọn bước tiếp theo và [tiến độ dev](tien-do-dev.md) để biết giới hạn kiểm chứng.
 
 ## 1. Phải làm thêm gì ngoài infrastructure repo?
 
@@ -19,7 +19,7 @@ Không nhét sửa Java vào infrastructure repo. Nếu chưa thực hiện sour
 
 ### 2.1 Cài từ version pin bằng đường private
 
-Implementation hiện tại thuộc `blog-infra/ansible/playbooks/50-argocd.yml` và `ansible/files/argocd-values.yml`. Chạy mặc định để kiểm tra/render trên automation host; truyền `-e argocd_install=true` để kiểm tra worker và cài/nâng cấp release từ control plane bằng `admin.conf`. Helm được copy từ automation host, còn các Pod Argo CD do scheduler đặt trên worker. Phần CMP bên dưới còn cần bổ sung vào bootstrap này. Khối lệnh Helm tiếp theo mô tả thiết kế ban đầu; dùng playbook hiện tại cho release đang triển khai.
+Implementation hiện tại thuộc `blog-infra/ansible/playbooks/50-argocd.yml` và `ansible/files/argocd-values.yml`. Chạy mặc định để kiểm tra/render trên automation host; truyền `-e argocd_install=true` để kiểm tra worker và cài/nâng cấp release từ control plane bằng `admin.conf`. Helm được copy từ automation host, còn các Pod Argo CD do scheduler đặt trên worker. CMP đã được thêm vào values và có kết quả smoke; các cấu hình bên dưới mô tả contract của bootstrap đang được sử dụng. Khối lệnh Helm tiếp theo mô tả thiết kế ban đầu; dùng playbook hiện tại cho release đang triển khai.
 
 Thực hiện trên automation host hoặc Mac đã có private API tunnel và kubeconfig đúng dev. Đọc version từ lock đã review, không dùng `stable` manifest trôi nổi:
 
@@ -198,9 +198,11 @@ Không cài mọi chart cùng lúc và chờ root Application xanh. Chọn thứ
 2. Rollouts CRDs/controller; health customization đúng controller version.
 3. CSI/StorageClass và metrics-server sau identity/TLS gate.
 4. Traefik NodePort, public health route và ingress class.
-5. Prometheus Operator/CRDs qua kube-prometheus-stack, rồi monitors/rules.
-6. Loki/Alloy, Tempo/OTel Collector, sau đó app instrumentation/rules.
-7. App namespace, config/secrets, migration Job và app release.
+5. App namespace, config/secrets, migration Job và app release R1.
+6. Prometheus Operator/CRDs qua kube-prometheus-stack, rồi monitors/rules.
+7. Loki và Tempo, một release Alloy thu log/nhận trace OTLP, sau đó source instrumentation và release app có Java agent.
+
+Checkov cho infra/GitOps có thể triển khai song song phần chart. Webhook và auto-sync được bật sau khi config/migration/R1 đã kiểm chứng. Thứ tự chi tiết và đầu ra từng bước nằm trong [lộ trình tiếp tục](ke-hoach-hoan-thien-dev.md#3-thứ-tự-hướng-dẫn-từ-điểm-hiện-tại).
 
 Calico/CCM/Argo CD đã do infra bootstrap sở hữu; không thêm chart thứ hai để quản lại. Với EBS CSI/metrics-server nếu đã bootstrap tạm, bàn giao manifest ownership rõ trước tạo Argo app tương ứng.
 
@@ -537,7 +539,7 @@ Nhãn index Loki giữ cardinality thấp; request/user/post/trace ID để fiel
 
 ### 9.3 Traces
 
-Tempo nhận traces qua OTel Collector. Java agent phải thực sự được bake vào image hoặc tải bằng init container đã pin/checksum rồi mount. Image hiện tại chưa có agent; nếu chọn init container cần supply-chain policy và quyền filesystem tương thích.
+Theo quyết định dev cập nhật 18/11/2026, Alloy nhận trace OTLP và chuyển tới Tempo, đồng thời thu log về Loki trong cùng Helm release. Java agent phải thực sự được bake vào image hoặc tải bằng init container đã pin/checksum rồi mount. Checkout source đã rà chưa có agent; nếu chọn init container cần supply-chain policy và quyền filesystem tương thích.
 
 Ví dụ env sau khi đã có agent tại `/otel/opentelemetry-javaagent.jar`:
 
@@ -545,13 +547,13 @@ Ví dụ env sau khi đã có agent tại `/otel/opentelemetry-javaagent.jar`:
 JAVA_TOOL_OPTIONS=-javaagent:/otel/opentelemetry-javaagent.jar
 OTEL_SERVICE_NAME=postservice
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=dev,service.version=<release-id>
-OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.monitoring.svc.cluster.local:4318
+OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy.monitoring.svc.cluster.local:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_METRICS_EXPORTER=none
 OTEL_LOGS_EXPORTER=none
 ```
 
-Gộp Java memory flags vào JAVA_TOOL_OPTIONS, không ghi đè làm mất agent hoặc memory tuning. Port/protocol phải khớp Collector receiver; ví dụ này dùng OTLP HTTP 4318, không gửi gRPC vào endpoint đó. Metrics đi Micrometer, logs stdout/Alloy; agent gửi traces để tránh duplicate signal. Collector có memory limiter/batch/queue/retry và resource limits.
+Gộp Java memory flags vào JAVA_TOOL_OPTIONS, không ghi đè làm mất agent hoặc memory tuning. Service name `alloy` trong ví dụ cần khớp release thực tế và có cổng OTLP nội bộ. Port/protocol phải khớp Alloy receiver; ví dụ này dùng OTLP HTTP 4318. Metrics đi Micrometer, logs stdout/Alloy; agent gửi traces để tránh duplicate signal. Alloy có memory limiter/batch/queue/retry và resource limits. DaemonSet log chỉ đọc target thuộc node tương ứng, kiểm không ingest log trùng. [Kế hoạch Alloy](https://github.com/Vinh5905/blog-gitops/blob/main/docs/ke-hoach-dev-checkov-argocd-webhook.md#5-dùng-alloy-chung-cho-log-và-trace).
 
 Nghiệm thu: request qua gateway tạo trace gateway→postservice→JDBC; mở log theo trace_id; metrics cùng service/release hiện đúng. Auth/comment dùng DB riêng, không vẽ span liên service chưa có trong source.
 
@@ -574,7 +576,15 @@ Dependency build sử dụng Chart.lock; chart không có dependency thì bướ
 
 Policy bắt buộc: đủ năm app image/digests, không latest, không privileged/public management, probes/resources/SA hợp lệ, selectors/ports/path đúng, default deny có allow cần thiết, migration image/evidence đúng release. Gitleaks quét cả infra/GitOps. Plaintext secrets không đi vào artifact rendered manifest công khai.
 
-Dev auto-sync chỉ sau PR merge và checks; source CI tạo PR, không chạy kubectl apply app trực tiếp. Một PR fail decrypt/render phải fail check, không biến thành manifest trống.
+Dev auto-sync chạy theo commit GitOps sau PR merge và checks. Release digest được cập nhật qua PR GitOps do nhóm tạo, sau đó có thể tự động hóa bằng bot. Source CI cung cấp artifact/candidate cho luồng này. Một PR fail decrypt/render phải fail check, không biến thành manifest trống.
+
+### 10.1 Checkov cho infra và GitOps
+
+Thêm Checkov vào workflow Terraform của `blog-infra` và workflow Helm/manifest của `blog-gitops`. Với GitOps, render từng mode bằng synthetic values trước khi quét. Pin phiên bản/action, rà baseline rồi chọn các Check ID enforce, ghi ngoại lệ theo resource cụ thể và thêm required check sau khi workflow chạy được. Lưu báo cáo, thử PR vi phạm rồi sửa để chứng minh gate. [Phạm vi và tiêu chí Checkov](https://github.com/Vinh5905/blog-gitops/blob/main/docs/ke-hoach-dev-checkov-argocd-webhook.md#3-triển-khai-checkov).
+
+### 10.2 Webhook và auto-sync dev
+
+Repo `blog-gitops` gửi push event tới HTTPS `/api/webhook` của Argo CD bằng shared secret. Cấu hình endpoint theo ownership infra, webhook tại GitHub Settings và chính sách `automated` tại Application ứng dụng. Cấu hình khởi đầu dùng `selfHeal: true`, `prune: false`, giữ polling dự phòng. Config Application phải ở đúng revision trước full sync có PreSync Job. Webhook kích hoạt refresh; auto-sync và policy của Rollouts xác định sync/promote. [Các bước và tiêu chí webhook](https://github.com/Vinh5905/blog-gitops/blob/main/docs/ke-hoach-dev-checkov-argocd-webhook.md#4-triển-khai-webhook-và-auto-sync-argo-cd).
 
 ## 11. Điểm chốt nghiệm thu GitOps
 
@@ -584,4 +594,6 @@ Dev auto-sync chỉ sau PR merge và checks; source CI tạo PR, không chạy k
 - Sau revert, Git/Argo/active selector/image runtime cùng hội tụ bản tốt.
 - Prometheus scrape đúng quyền, logs và traces có dữ liệu thật; gateway metrics/agent gaps trong source đã được xử lý.
 - Các dashboards, rules và values đều có version và nằm trong GitOps repo; bootstrap owners không trùng.
+- Checkov infra/GitOps đã enforce tập policy chọn, PR lỗi bị chặn và PR sửa qua required checks.
+- Webhook delivery, auto-sync đúng revision, self-heal và polling fallback có bằng chứng.
 - Chưa tick dev hoàn chỉnh cho đến khi scale lifecycle và restore trong [chương vận hành](04-nghiem-thu-va-van-hanh.md) có evidence.

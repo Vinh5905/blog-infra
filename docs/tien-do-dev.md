@@ -1,6 +1,23 @@
 # Tiến độ dev và điểm tiếp tục
 
-Ngày rà hồ sơ **13/11/2026**. Đối chiếu code local tại commit infra `2f37d8d` và GitOps `9c4c148`, cùng output/ảnh người vận hành đã gửi trong chat. Lần rà này chưa gọi AWS API hoặc truy cập cluster để xác nhận trạng thái đang chạy ngày 13/11.
+## Nghiệm thu ngày 12/12/2026
+
+[Blue-Green Analysis](https://github.com/Vinh5905/blog-gitops/blob/main/docs/bluegreen-analysis.md) đã được kiểm tra trên cả bốn dịch vụ Java. Trong [bài thử HPA của Gateway](https://github.com/Vinh5905/blog-gitops/blob/main/docs/gateway-hpa-bluegreen.md), k6 ghi nhận 0 lỗi HTTP trên 24.257 request trong 15 phút. Sau khi thu hồi Blue và giảm tải, Gateway còn một pod Ready. Xem [kế hoạch Cluster Autoscaler](ke-hoach-hoan-thien-dev.md) cho bước tiếp theo.
+
+## Cập nhật monitoring/observability ngày 03/12/2026
+
+- Metrics nền và ứng dụng đã triển khai: Prometheus/Grafana/Alertmanager, exporters, ba PVC gp3 và PodMonitor cho gateway/ba backend. Trước tắt, bốn target up=1.
+- Dashboard BlogApp sáu panel đã export JSON và provision qua GitOps; ba rule mất metrics/5xx/p95 đã nạp health=ok.
+- Slack receiver đã triển khai và nghiệm thu test tạm Alertmanager -> Slack: user xác nhận FIRING và RESOLVED, counterattempts/completed0->2, failed0, testalert không còn active. Chưa thay nghiệm thu logic ba rule bằng lỗi thực tế.
+- Còn logging Alloy/Loki, Java agent/Alloy/Tempo tracing, log-trace correlation; kiểm nhãn service/environment/release và active/preview, external probe, rà routing alert hạ tầng và lưu bằng chứng nghiệm thu.
+- Dev đã bật lại tối03/12 và hồi phục đầy đủ, dữ liệu/Secret được giữ. Thứ tự tiếp tục và snapshot nằm trong [kế hoạch hoàn thiện](ke-hoach-hoan-thien-dev.md), [trạng thái bật/tắt](dev-power-state.md) và [nhật ký monitoring](https://github.com/Vinh5905/blog-gitops/blob/main/docs/monitoring-dev.md).
+
+## Snapshot kế hoạch 18/11/2026 (lịch sử)
+
+
+Cập nhật kế hoạch và điểm tiếp tục ngày **18/11/2026**. Đã đối chiếu checkout hiện tại và bằng chứng trong chat, gồm lượt CI main `44146759589` publish ứng dụng/migration thành công. Lần cập nhật tài liệu này chưa gọi AWS API hoặc Kubernetes để xác nhận lại tài nguyên đang chạy.
+
+Snapshot ngày 13/11/2026 từng đối chiếu infra `2f37d8d` và GitOps `9c4c148`. Các bảng bootstrap và giá trị máy/IP bên dưới giữ bằng chứng lịch sử của snapshot đó. Đọc phần cập nhật 18/11 và [kế hoạch hoàn thiện dev](ke-hoach-hoan-thien-dev.md) để tiếp tục theo hiện trạng đã nhận.
 
 ## Cách đọc trạng thái
 
@@ -15,8 +32,8 @@ Các chương 01–04 tiếp tục là hướng dẫn thiết kế. Khi chúng k
 | Repo | Trách nhiệm và trạng thái |
 |---|---|
 | [blog-infra](https://github.com/Vinh5905/blog-infra) | Terraform, Ansible, worker lifecycle và bootstrap Argo CD/CMP. Code hiện tới playbook 50. |
-| [blog-gitops](https://github.com/Vinh5905/blog-gitops) | Repo public đã kết nối Argo CD. Checkout hiện chỉ có README và commit khởi tạo. |
-| `blog_app_microservices` | Source ứng dụng, CI/images/migration/instrumentation cần đối chiếu trước chặng app; lần rà này chưa audit lại source. |
+| [blog-gitops](https://github.com/Vinh5905/blog-gitops) | Có projects/root/platform Applications, CMP smoke config và chart khung. Cần config RDS thật, migration Jobs và năm workload. |
+| `blog_app_microservices` | CI đã kiểm thử/scan/publish ứng dụng và Flyway. Metrics gateway, quyền scrape, log JSON/trace ID và Java agent cần xử lý ở chặng observability. |
 
 Tên `blogapp-infra` và `blogapp-gitops` trong tài liệu cũ là tên dự kiến. Workspace thực tế dùng `blog-infra` và `blog-gitops`.
 
@@ -78,30 +95,46 @@ Không đưa credentials, tfstate, saved plan, kubeconfig, private key hay JWT v
 - SQS chính giữ message 1 ngày, DLQ giữ 4 ngày, maxReceiveCount 5.
 - Playbook 50 mặc định chỉ đọc/render trên automation host. `-e argocd_install=true` bật block kiểm worker → copy Helm/values → Helm upgrade trên control plane bằng admin.conf. Lần gọi upgrade thực hiện thao tác release, có thể tăng revision dù values giữ nguyên.
 - Playbook 50 tái sử dụng Helm mà playbook 45 chuẩn bị trên automation host. Nó dùng async 1200 giây/poll 15 giây cho lệnh Helm chờ 10 phút.
-- RDS hiện `backup_retention_period = 1`, private, master password do Secrets Manager quản. Chưa kiểm chứng DB/users/migration của app; giá trị retention 1 không tự chứng minh toàn bộ RDS miễn phí.
+- Code RDS có `backup_retention_period = 1`, private, master password do Secrets Manager quản. Đã nhận kết quả kết nối ba DB và sáu user runtime/migrator ở phiên sau; schema migration trên RDS và restore còn cần kiểm chứng.
 - Argo UI từng mở bằng SSM tunnel từ Mac qua control plane tới Service port 443, local port 8443. Cert mặc định tự ký; đã hướng dẫn lấy public cert qua kênh quản trị để xác minh/tin cậy. Chưa có xác nhận cuối về xử lý cảnh báo trình duyệt hoặc đổi/xóa mật khẩu khởi tạo.
 - Repo GitOps được thêm bằng UI và public HTTPS. Cấu hình kết nối đang nằm trong cluster, chưa được ghi thành bootstrap manifest trong Git.
 
+## Cập nhật bằng chứng sau snapshot 13/11
+
+| Phần | Bằng chứng đã nhận | Phạm vi còn chờ |
+| --- | --- | --- |
+| Argo projects/root | Namespace Application Synced/Healthy, tracking ID cho biết root quản lý child | Kiểm trạng thái lại trước release thật |
+| CMP/SOPS | Repo-server 2/2, decrypt OK, config Application Synced/Healthy, smoke Secret đúng; bài thiếu key/ciphertext/chart lỗi đã được chạy | Backup/restore key và config thật cho app |
+| EBS CSI | OIDC role đúng, controller 2/2, node plugin Ready, PVC gp3 Bound | Giữ bằng chứng I/O/reschedule đúng AZ khi nghiệm thu storage |
+| Metrics Server | `kubectl top` trả CPU/RAM cho các pod | HPA và Cluster Autoscaler |
+| Traefik/Rollouts | Traefik 2/2, NodePort 30080; Rollouts controller 2/2 và CRD tồn tại | Đường HTTPS app, R1/R2 và preview/analysis/promote/abort |
+| DB users | `OK` cho ba cặp runtime/migrator ở userdb/postdb/commentdb | Migration Job và startup app trên RDS |
+| CI source | Main SHA `1944bd2d79ac998eb4a4491889d611916b665190`, run `44146759589` thành công cả publish app và migration | Chọn candidate/release, pull từ cluster và chạy trên dev |
+
+Các kết quả này xác nhận từng bước đã chạy trong phiên tương ứng. Chưa đánh dấu nghiệm thu dev toàn bộ. [Lượt CI đã xác nhận](https://github.com/Vinh5905/blog_app_microservices/actions/runs/44146759589).
+
 ## Điểm tiếp tục
 
-1. Hướng dẫn người học tự tạo `blog-gitops/projects/blogapp-dev.yml`. File này đã được đưa mẫu trong chat; checkout kiểm tra ngày 13/11 vẫn chỉ có README. Đọc repo trước khi yêu cầu viết lại.
-2. Giải thích AppProject giới hạn sourceRepos, destination và kinds. Chọn URL thật `https://github.com/Vinh5905/blog-gitops.git`.
-3. Chuẩn bị project platform/root bootstrap và cơ chế apply ban đầu, rồi Application chỉ rõ path/branch. Đảm bảo project cho phép đúng kinds mà chart render; mẫu app hiện ưu tiên Rollouts.
-4. Quay lại infra cho CMP/SOPS/age và kiểm thử renderer trước khi sync secret.
-5. Platform theo chương GitOps, kiểm từng child. CSI/metrics-server cần identity/TLS gates; worker serving certificate vẫn cần xác minh.
-6. DB/users, migration artifacts, 5 app images theo digest, ingress và observability tiếp tục theo kế hoạch.
+Cập nhật code local ngày 27/11/2026 đã bổ sung `configmap.yaml` và `secrets.yaml` trong chart GitOps, contract ba cặp runtime/migrator và endpoint RDS từ Terraform output bằng profile `blogapp-dev`. Helm lint/render với dữ liệu giả qua, tạo 4 ConfigMap và 6 Secret. File SOPS hiện vẫn chứa cấu hình smoke, cần điền đủ bảy trường secret trước khi commit/deploy config thật. Chưa sync các template mới lên cluster. Máy local chưa tìm thấy lệnh `sops` trong PATH ở lượt kiểm tra này.
 
-D7 mới xong Argo CD cơ bản và kiểm repo. Chưa đánh dấu D6 đầy đủ vì CSI/PVC/metrics-server còn chờ. Những phần lifecycle đã được làm sớm hơn thứ tự D11 trong bảng thiết kế.
+1. Kiểm lại nhanh identity, worker/TLS, các Application nền và registry access trong phiên đang dùng.
+2. Hoàn thiện ConfigMap/Secret thật trong chart và SOPS values, sync `blogapp-dev-config` đúng revision.
+3. Hoàn thiện ba PreSync Flyway Job, năm workload và ingress, rồi full sync R1 và smoke qua HTTPS dev.
+4. Thêm Checkov infra/GitOps và required checks, sau đó endpoint webhook và auto-sync ứng dụng.
+5. Hoàn thiện Prometheus/Grafana/Alertmanager, Loki/Tempo và một release Alloy thu log/nhận trace; thêm Java agent, metrics/correlation còn thiếu trong source.
+6. Thử R2 preview/analysis/promote/abort/revert, HPA → CA → ASG tự join/drain, backup/restore và lưu hồ sơ demo.
+
+Chi tiết file cần sửa, nơi chạy lệnh và tiêu chí chuyển bước nằm trong [lộ trình thống nhất](ke-hoach-hoan-thien-dev.md). Mỗi lượt hướng dẫn ưu tiên code trọng tâm, sau đó kiểm trực tiếp chức năng vừa triển khai.
 
 ## Phần chưa có bằng chứng hoàn tất
 
-- AppProject/root Application/platform Application và lần sync GitOps đầu.
-- CMP image/sidecar, age key bootstrap/restore, SOPS renderer và negative tests.
-- EBS CSI, StorageClass, PVC gắn AZ đúng, Metrics Server, kubectl top.
-- Traefik NodePort và đường app qua ALB, Rollouts, app Helm chart và 5 workload.
-- DB bootstrap/users, migration Job, GHCR pull/image digest, app smoke.
-- Prometheus/Grafana, Loki/Alloy, Tempo/OTel, HPA/Cluster Autoscaler.
-- Backup/restore thử và nghiệm thu toàn bộ dev.
+- Config RDS/JWT thật, GHCR pull từ cluster, migration Job trên RDS và năm workload bằng digest.
+- Smoke browser/API qua ALB/TLS/hostname dev và NetworkPolicy theo đường request thực tế.
+- Checkov enforce ở infra/GitOps, webhook/auto-sync, self-heal và polling fallback.
+- Metrics ứng dụng/Grafana, Loki/Alloy, Java agent/Tempo, correlation và alert firing/resolved.
+- R1→R2 preview/analysis/promote/abort/revert trên dev.
+- HPA/Cluster Autoscaler và kiểm lại lifecycle khi scale pod/node có workload thật.
+- Backup/restore state, etcd, RDS, config/key và hồ sơ nghiệm thu cuối kỳ.
 
 ## Bản đồ đọc code
 

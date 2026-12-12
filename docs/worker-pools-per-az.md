@@ -1,6 +1,6 @@
 # Chuyển worker dev sang hai ASG theo AZ
 
-Cập nhật ngày 02/12/2026. Tài liệu này ghi nhận code và plan đã review; **chưa apply AWS**. Các tài liệu snapshot cũ mô tả một ASG qua hai AZ vẫn là bằng chứng lịch sử, không phải cấu hình đích của thay đổi này.
+Cập nhật ngày 02/12/2026. PR #11 đã merge và người vận hành đã apply cấu hình hai ASG theo hai giai đoạn. Worker 1b tự bootstrap/join thành công; mục bằng chứng vận hành bên dưới ghi nhận kết quả thực tế. Các tài liệu snapshot cũ mô tả một ASG qua hai AZ là bằng chứng lịch sử.
 
 ## Mục tiêu
 
@@ -46,6 +46,17 @@ Alarm đếm MatchedEvents từ rule lỗi của từng runbook, threshold 3 tro
 - Không có thay đổi automation host/control plane, không replace EC2 và chưa apply plan.
 - Plan này còn dùng bootstrap SHA đang triển khai `590bc97fa051a2784853eec93eceebf5732286fd`; chưa dùng nó để bật worker mới vì SHA đó chưa chứa bản sửa Ansible mirror. Phải lập plan mới sau khi merge và chọn SHA mới.
 
+## Bằng chứng vận hành sau apply
+
+- [PR #11](https://github.com/Vinh5905/blog-infra/pull/11) đã qua Terraform, Ansible syntax và Checkov, merge thành infra SHA `e6f1b5e3397bd9a2554ac5e88db015baf0db43ba`.
+- Saved plan thực tế dùng SHA mới có 13 add, 15 change, 0 destroy, không thay đổi automation/control plane. Người vận hành đã apply và ASG 1b ban đầu min/desired 0.
+- Kiểm tra xác nhận launch/termination hooks, EventBridge, lifecycle IAM và SSM default versions sẵn sàng; bootstrap Command document default version 4 dùng đúng SHA mới.
+- Người vận hành tăng min/desired ASG 1b lên 1. SSM Automation `6f49b48e-fa98-44d3-bac9-2802e7b56dad` và bootstrap Command `2777f2fe-86e6-48c8-a95b-cda5fdac3621` thành công, không cần manual complete hook.
+- ASG 1a: `blogapp-dev-workers-a12a4633e335c7b4578d7b00af`, worker `i-0ae815ea3c8b10224`, IP `10.10.10.154`. ASG 1b: `blogapp-dev-workers-1b-74989e8034e5e5038870908b26`, worker `i-004b4a51a3a53758e`, IP `10.10.11.172`. Cả hai min 1/max 2/desired 1, InService; các Node Ready, đúng topology zone và providerID.
+- Đã đối chiếu serving CSR `csr-wbsh2` với EC2/node, requester/groups/server usages, chữ ký, subject và DNS/IP SAN. Người vận hành approve đúng CSR này; Approved/Issued. OpenSSL trên control plane xác minh CA và IP `10.10.11.172` thành công (TLS 1.3, Verification OK).
+- Metrics Server trả dữ liệu cả hai worker. Calico, kube-proxy và EBS CSI node plugin trên 1b đều Ready. Hai ALB target instance:30080 healthy; hai Application app/config Synced/Healthy; cả năm Rollout Healthy với một Ready replica mỗi workload.
+- Người vận hành đã gửi output Terraform cấu hình bình thường: cả hai AZ có min 1/max 2. Plan steady trước đó chỉ cập nhật output min của AZ 1b từ 0 thành 1, không thay đổi hạ tầng thực tế. Kết quả output cuối do người vận hành cung cấp, không phải một lần đọc AWS mới.
+
 ## Thứ tự triển khai
 
 1. Commit đúng code hai ASG, mirror và tài liệu này. Giữ phần monitoring hoặc các thay đổi dở không thuộc chặng này ngoài commit.
@@ -67,4 +78,6 @@ Hai ASG không tự biến control plane đơn, Prometheus một replica hoặc 
 
 ## Trạng thái còn chờ
 
-PR/CI thật, bootstrap SHA mới, plan/apply sau merge, worker 1b tự join, serving certificate, ALB và smoke hai worker. Không có thao tác scale, terminate hay apply AWS nào trong đợt chuẩn bị này.
+Smoke HTTPS sau thay đổi topology và bài scale 2→4 hoặc drain/termination khi nghiệm thu HPA/CA. Worker 1b đã bootstrap/join và xác minh TLS/metrics/ALB thành công; chưa gọi đó là đã kiểm thử mọi tình huống failover hoặc HA của workload.
+
+Serving CSR vẫn cần approve thủ công: client bootstrap đã tự động, nhưng `serverTLSBootstrap: true` chỉ bật yêu cầu/gia hạn chứng chỉ serving. Ngày 02/12 đã kiểm tra chart PostFinance kubelet-csr-approver 1.2.16 để chuẩn bị hướng dẫn qua GitOps. Chưa thêm source hoặc cài controller vào cluster. Phương án giới hạn DNS EC2 private Singapore và hai subnet 10.10.10.0/24, 10.10.11.0/24, giữ kiểm tra DNS/hostname; không xác minh EC2/ASG qua AWS API.
