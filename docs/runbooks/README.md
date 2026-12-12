@@ -4,3 +4,11 @@ Các bước chạy thủ công để dựng và vận hành môi trường dev.
 
 - [Chuẩn bị automation host](01-automation-host.md) — mở phiên SSM, cài công cụ và tạo Python virtualenv cho Ansible.
 - [Publish tài liệu OIDC](02-oidc-public-documents.md) — đọc discovery/JWKS từ control plane, ghi JSON trên automation và upload S3.
+
+## Vận hành sau bootstrap
+
+| Tình huống | Kiểm tra đầu tiên |
+|---|---|
+| Bật lại dev | Đọc [lịch sử bật/tắt](../dev-power-state.md), xác nhận đúng tài khoản, ASG từng AZ và trạng thái RDS trước khi thay đổi capacity. |
+| Worker không tăng hoặc chậm giảm | Đối chiếu [min/max, discovery tags và role](../worker-pools-per-az.md) với Pod Pending, log Autoscaler và ASG activity cùng thời điểm. |
+| Bắt đầu thử khôi phục | Dùng [phiếu nghiệm thu](../04-nghiem-thu-va-van-hanh.md) để ghi nguồn backup, đích thử và số đo. Không dùng tài nguyên dev đang phục vụ làm đích restore. |

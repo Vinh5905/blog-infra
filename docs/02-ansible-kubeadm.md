@@ -1,5 +1,7 @@
 # Ansible và kubeadm — Từ EC2 đến cluster có worker lifecycle
 
+**Ranh giới sau bootstrap ngày 12/12/2026.** Worker đã tự gia nhập trong bài scale-out. Argo CD quản lý [duyệt serving CSR](https://github.com/Vinh5905/blog-gitops/blob/main/docs/kubelet-serving-csr.md) và [Autoscaler](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cluster-autoscaler.md). Khi node mới chưa Ready, kiểm lifecycle hook, bootstrap và kubelet trước. Khi node Ready nhưng top lỗi, kiểm serving CSR và Metrics Server. Không cài controller thứ hai qua Ansible.
+
 Phụ thuộc foundation/cluster root như [01-terraform.md](01-terraform.md). Cập nhật hồ sơ 13/11/2026, implementation hiện có các playbook `10`, `20`, `25`, `30`, `40`, `41`, `45` và `50`. Chương giữ mô tả thiết kế, còn đường dẫn chạy thật và kết quả đã nhận nằm trong [tiến độ dev](tien-do-dev.md). Đối chiếu file trong `ansible/` trước khi dùng ví dụ role hoặc playbook chưa có.
 
 ## 1. Ansible làm gì trong dự án này?

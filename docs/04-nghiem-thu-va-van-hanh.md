@@ -1,8 +1,8 @@
 # Nghiệm thu dev, xử lý lỗi và vận hành
 
-Chương này là checklist nghiệm thu đầy đủ sau implementation và deploy. Các ô bên dưới giữ trạng thái của checklist tổng thể; kết quả bootstrap, launch/termination, OIDC và Argo CD đã nhận được ghi riêng tại [tiến độ dev](tien-do-dev.md). Phần app, observability, backup/restore còn cần bằng chứng trước khi tick nghiệm thu toàn môi trường.
+Đối chiếu [tiến độ ngày 12/12/2026](tien-do-dev.md) với checklist cuối chương. Ô trống nghĩa là chưa đủ bằng chứng cho toàn bộ điều kiện ghi trên dòng đó.
 
-Cập nhật kế hoạch 18/11/2026 đã tích hợp Checkov, webhook/auto-sync và Alloy nhận cả log/trace. Thứ tự thực hiện nằm trong [kế hoạch hoàn thiện dev](ke-hoach-hoan-thien-dev.md).
+Giữ riêng bằng chứng triển khai, kết quả thử trên dev và các bài diễn tập còn mở.
 
 ## 1. Ghi evidence thế nào?
 
@@ -96,6 +96,8 @@ git diff HEAD~1 -- environments/dev releases
 
 ## 4. D11 — HPA, Autoscaler và ASG
 
+[Kết quả HPA](https://github.com/Vinh5905/blog-gitops/blob/main/docs/gateway-hpa-bluegreen.md) xác nhận Gateway đổi revision dưới tải. [Kết quả CA](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cluster-autoscaler.md) xác nhận 2 → 3 → 2 worker với workload thử riêng. Bài liên hoàn bên dưới cần thêm timeline chứng minh Pod do HPA tạo thực sự Pending vì thiếu tài nguyên.
+
 ### 4.1 Test scale-out
 
 Tạo tải synthetic dev có giới hạn, requests CPU/memory hợp lý; bắt đầu thấp và theo dõi RDS connection budget. Mục tiêu là thấy chuỗi:
@@ -143,7 +145,19 @@ Ngưỡng p95/error/SLO trong thiết kế gốc là mục tiêu khởi đầu, 
 
 ## 6. D12 — Backup và restore
 
-### 6.1 Ba loại dữ liệu cần phục hồi
+**Trạng thái 12/12.** Preflight đã thấy backup RDS với retention một ngày. Trước khi thử, kiểm tra lại snapshot, cửa sổ PITR, quyền giải mã và dự toán tài nguyên tạm. Chưa có RPO/RTO thực đo.
+
+### Phiếu nghiệm thu cho từng lần khôi phục
+
+| Mục | Ghi nhận bắt buộc |
+|---|---|
+| Trước khi thử | Định danh nguồn và đích tách biệt, region, UTC của dữ liệu mốc và thời điểm giả lập sự cố, người chịu trách nhiệm dọn tài nguyên |
+| Xác minh | Kiểm tra dữ liệu mốc, phiên bản schema, lịch sử Flyway và luồng đọc/ghi trên bản phục hồi. Cô lập endpoint và thông báo ra ngoài. |
+| RPO quan sát | Khoảng từ dữ liệu mới nhất xác minh được trên đích đến thời điểm sự cố giả lập. Nếu không có dữ liệu mốc, ghi chưa đo được. |
+| RTO quan sát | Từ lúc bắt đầu sự cố giả lập đến lúc dịch vụ thử vượt qua kiểm tra nghiệp vụ. Ghi riêng thời gian DB available. |
+| Kết thúc | Lưu bằng chứng đã che thông tin nhạy cảm, xác nhận nguồn không đổi, kiểm kê tài nguyên tạm và chi phí còn lại |
+
+### 6.1 Bốn lớp cần phục hồi
 
 | Lớp | Backup | Restore cần chứng minh |
 |---|---|---|
@@ -255,12 +269,25 @@ Ghi riêng thời gian delivery/refresh/sync và thời điểm promote nếu ro
 - [ ] Workload identity pass cả allow và deny, không dùng broad node role thay thế.
 - [ ] Argo/CMP/config/app có owner riêng và restore được key/repo access.
 - [ ] Checkov infra/GitOps, webhook/auto-sync, self-heal và polling fallback đã có evidence.
-- [ ] Năm app bằng digest đúng CI release; migration tách startup, runtime quyền DB hẹp.
-- [ ] Smoke browser/curl qua hostname thật, JWT/ownership đúng.
-- [ ] R1→R2 preview/analysis/promote/abort/revert có evidence.
-- [ ] Metrics/logs/traces nối được, alert firing/resolved và external check đạt.
-- [ ] HPA→CA→ASG tự join, drain/refresh/failure limits kiểm thật.
+- [x] Đối chiếu năm digest ứng dụng và ba image Flyway với source release, đã quan sát ba Job hoàn tất.
+- [ ] Kiểm tra riêng quyền tối thiểu và các thao tác bị từ chối của DB runtime.
+- [x] Smoke HTTPS qua hostname dev đạt sau scale-in, gồm JWT sai và quyền sở hữu.
+- [ ] Lưu bằng chứng E2E trình duyệt cho release cuối.
+- [x] Green và promote bốn Java service, abort và revert đã thử riêng trên PostService.
+- [x] Đã kiểm metrics, correlation log/trace và Slack FIRING/RESOLVED của PostService.
+- [ ] Kiểm tra synthetic bên ngoài liên tục trong lúc chuyển traffic.
+- [x] Gateway HPA dưới tải và CA tự tăng giảm worker đã đạt ở hai bài riêng.
+- [ ] Kiểm chuỗi HPA → Pending → CA → ASG cùng một lần, refresh và failure limits.
 - [ ] etcd/RDS/secret/state restore thử đạt; RPO/RTO ghi số đo thực.
 - [ ] Budget, retention, teardown và incident runbooks dùng được.
+
+### Điều kiện chốt dev bổ sung ngày 12/12/2026
+
+Theo [năm chặng chính thức](ke-hoach-hoan-thien-dev.md). Mỗi dòng lưu thời điểm UTC, revision, kết quả mong đợi, kết quả thực tế và liên kết bằng chứng đã che dữ liệu nhạy cảm.
+
+- [ ] **GitOps.** Đối chiếu policy Git và cluster, ghi ngoại lệ manual. Lưu delivery → refresh → sync, kiểm polling riêng, drift tự phục hồi, quyết định prune và Green vẫn chờ promote.
+- [ ] **Dashboard.** Argo CD, Grafana và Rollouts đi qua Access/Tunnel. Kiểm MFA, cho phép đúng nhóm, từ chối ngoài nhóm và quyền chỉ xem. Xác nhận không có đường công khai trực tiếp tới UI. Thử đường SSM dự phòng.
+- [ ] **Cloudflare.** Xác nhận proxy DNS/TLS, origin chỉ nhận nguồn hợp lệ, WAF và rate limit có ca cho qua và chặn đúng. Ghi cấu hình bot/DDoS và giới hạn gói. Smoke HTTPS và webhook hợp lệ vẫn hoạt động.
+- [ ] **Khôi phục và demo.** Đính kèm phiếu restore, timeline tải và scaling, kết quả sau khi giảm tải, sơ đồ và cách rollback. Kiểm lại các ngoại lệ trước khi kết luận.
 
 Kết thúc chặng dev rồi mới nhân pattern sang staging/prod: account/state/VPC/cluster riêng, ba control plane/ba AZ theo thiết kế gốc, Multi-AZ RDS, capacity/policies/promotion gates. Không chỉ copy dev tfvars đổi `environment=prod` rồi coi HA đã có.

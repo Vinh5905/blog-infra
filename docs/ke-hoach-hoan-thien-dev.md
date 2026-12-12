@@ -4,9 +4,55 @@ Cập nhật ưu tiên ngày 12/12/2026; phần baseline 18/11 được giữ l�
 
 Các chương Terraform, Ansible, GitOps và vận hành cung cấp chi tiết kỹ thuật. File này xác định thứ tự hướng dẫn tiếp theo. [GitOps](03-gitops-dev.md), [nghiệm thu và vận hành](04-nghiem-thu-va-van-hanh.md), [bổ sung Checkov/webhook/Alloy](https://github.com/Vinh5905/blog-gitops/blob/main/docs/ke-hoach-dev-checkov-argocd-webhook.md).
 
-## Bước tiếp theo sau nghiệm thu HPA ngày 12/12/2026
+## Kế hoạch chính thức còn lại của dev · 12/12/2026
 
-Gateway đã vượt qua [bài thử HPA kết hợp Blue-Green](https://github.com/Vinh5905/blog-gitops/blob/main/docs/gateway-hpa-bluegreen.md). Hai ASG dev đang có một worker mỗi AZ, tối đa hai worker mỗi AZ. Bước tiếp theo là cấu hình tag nhận diện ASG, quyền IAM và Cluster Autoscaler. Cần kiểm chứng việc tự cấp worker khi pod không thể được xếp lịch vì thiếu tài nguyên, sau đó kiểm tra drain và thu hồi worker khi giảm tải.
+[HPA Gateway](https://github.com/Vinh5905/blog-gitops/blob/main/docs/gateway-hpa-bluegreen.md) và [Cluster Autoscaler](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cluster-autoscaler.md) đã có kết quả riêng. PR #15 và #16 đã đưa discovery và IAM vào Terraform. Không cần cài lại controller theo các mục lịch sử.
+
+**Để chốt dev, cần nghiệm thu cả năm chặng dưới đây.** Chặng 2–4 thuộc phạm vi chính thức. Bảng A–J và các nhật ký phía sau giữ lại lịch sử triển khai. Khi thứ tự khác nhau, dùng bảng này và [checklist vận hành](04-nghiem-thu-va-van-hanh.md).
+
+| Thứ tự | Chặng | Trạng thái | Điều kiện chuyển bước |
+|---|---|---|---|
+| 1 | Backup & Disaster Recovery | Có bằng chứng backup RDS, chưa thử restore | Khôi phục trên đích riêng, đối chiếu dữ liệu và ghi RPO/RTO |
+| 2 | GitOps Automation | Một phần Application đã bật auto-sync | Có kết quả webhook, polling, self-heal và quyết định về prune theo Application |
+| 3 | Dashboard Access & Zero Trust | Argo CD và Grafana dùng đường nội bộ | Ba dashboard qua Access, kiểm được cả quyền cho phép lẫn từ chối |
+| 4 | Cloudflare Security | Chưa triển khai theo hồ sơ hiện có | HTTPS, WAF, giới hạn tốc độ, chính sách bot/DDoS và kiểm soát origin có bằng chứng |
+| 5 | Final Acceptance | Đã có các bài thử riêng | Có kịch bản liên hoàn, kết quả phục hồi và hồ sơ demo |
+
+### 1. Backup & Disaster Recovery
+
+Kiểm lại cửa sổ PITR và chi phí trước khi tạo đích tạm. Phục hồi RDS riêng, kiểm dữ liệu mốc và Flyway. Thử riêng etcd cùng PKI, cấu hình mã hóa, Terraform state, khóa SOPS và quyền đọc repo. Dùng [phiếu nghiệm thu](04-nghiem-thu-va-van-hanh.md) để ghi thời điểm, kết quả và dọn tài nguyên thử.
+
+### 2. GitOps Automation
+
+- **GitOps** lập bảng chính sách cho root, app, config và từng platform Application. Kiểm tra cấu hình đang chạy so với Git. Giữ ngoại lệ thủ công có lý do, đặc biệt với secret, PVC và nâng cấp chart. Giữ promote Green thủ công.
+- **Infra và GitHub** kiểm tra endpoint HTTPS chính xác `/api/webhook`, secret dùng chung và delivery cho push vào main. Ghi SHA trước/sau, delivery ID, thời điểm refresh, sync và kết quả. Với chart Helm ngoài repo, lưu cả revision root, version chart và trạng thái resource đích.
+- Thử polling riêng khi không có delivery trong cửa sổ thử đã kiểm soát. Thử self-heal bằng annotation vô hại trên tài nguyên thử được Git quản lý. Đánh giá prune bằng diff và tài nguyên thử riêng. Không cần bật prune hàng loạt để đạt.
+- Nếu tự đồng bộ gây thay đổi ngoài dự kiến, dừng thử và hoàn nguyên chính sách qua Git. Kiểm tra lại resource thật, replica do HPA quản lý và selector do Rollouts quản lý.
+
+### 3. Dashboard Access & Zero Trust
+
+**Đường quản trị dự kiến:** người vận hành → Cloudflare Access → xác thực danh tính và MFA → Tunnel → cloudflared trong cluster → Service nội bộ. Giữ SSM và port-forward làm đường dự phòng. Trước khi tạo DNS, xác nhận quyền quản lý zone, chứng chỉ phủ từng hostname nhiều cấp, gói dịch vụ và chi phí.
+
+| Hostname dự kiến, chưa công bố | Công việc | Tiêu chí đạt |
+|---|---|---|
+| `argocd.dev.todicode.tech` | Nối Service hiện có, giữ RBAC Argo CD | Đúng nhóm xem được Application, tài khoản chỉ xem không được sync |
+| `grafana.dev.todicode.tech` | Nối Grafana nội bộ và kiểm tra quyền Viewer | Xem được Overview, HPA và dữ liệu theo quyền đã cấp |
+| `rollouts.dev.todicode.tech` | Kiểm kê dashboard riêng với controller, triển khai nếu thiếu, giới hạn quyền ServiceAccount | Xem được revision và AnalysisRun, người chỉ xem không được promote hay abort |
+
+**GitOps** quản lý deployment, service và cấu hình không nhạy cảm. **Infra** ghi chủ sở hữu DNS, Tunnel và Access, chính sách đăng nhập Google hoặc IdP được chọn và MFA. Không commit token, cookie hay khóa. Giữ Prometheus và Alertmanager nội bộ. Kiểm tra phiên chưa đăng nhập, danh tính ngoài nhóm, tài khoản đúng quyền và phiên đã thu hồi. Nếu có đường truy cập bỏ qua Access, ngừng công bố route đó và dùng SSM.
+
+### 4. Cloudflare Security
+
+Áp dụng riêng cho đường ứng dụng công khai `dev.blogapp.todicode.tech`. Giữ luồng GitHub webhook máy tới máy tách khỏi đăng nhập dashboard.
+
+1. Ghi cấu hình DNS, TLS và origin trước đổi. Xác nhận HTTPS đến origin, chứng chỉ, health check và cách hoàn nguyên trước khi bật proxy.
+2. Chọn WAF, giới hạn tốc độ đăng nhập/API, chính sách bot và mức bảo vệ DDoS theo gói thực tế. Ghi phạm vi, ngưỡng dựa trên baseline, hành động, sự kiện quan sát và chi phí. Turnstile chỉ là lựa chọn bổ sung nếu cần thay đổi giao diện.
+3. Xác minh truy cập trực tiếp origin từ nguồn ngoài phạm vi cho phép bị từ chối. Kiểm HTTPS, đăng nhập, tạo/đọc/xóa, JWT và ownership qua proxy. Đối chiếu một ca bị chặn có kiểm soát với sự kiện tương ứng. Không tạo tải DDoS.
+4. Kiểm lại GitHub delivery sau thay đổi. Không áp challenge tương tác lên webhook, không miễn trừ toàn bộ /api. Nếu có false positive, hoàn nguyên rule gây lỗi và chạy lại smoke cùng delivery trước khi tiếp tục.
+
+### 5. Final Acceptance
+
+Đo riêng từng mốc HPA tăng replica → Pod Pending vì thiếu capacity → Autoscaler tăng ASG → worker Ready → Pod được xếp lịch → giảm tải và thu hồi. Nếu tải chưa gây Pending, ghi giới hạn quan sát. Bổ sung kết quả DR, kiểm tra quyền dashboard, WAF và webhook sau proxy. Chốt sơ đồ hai luồng ứng dụng và quản trị, SHA ba repo, báo cáo k6, số đo RPO/RTO, chi phí và kịch bản demo đã diễn tập. Che bí mật trước khi lưu bằng chứng.
 
 ## Lịch sử triển khai observability ngày 12/12/2026
 
@@ -23,9 +69,9 @@ Cập nhật sau PR GitOps33: đã merge script k6 và evidence tại aa66b9f; b
 3. HPA trên capacity có sẵn, sau đó CA hai ASG với bài scale2–4worker; giữ ownershipreplicas/desired và PDB/drain trong nghiệm thu.
 4. Backup/restore drills với dữ liệu thật trong môi trường phục hồi cô lập; đoRPO/RTO, hoàn thiện monitoring/SLO/cost evidence.
 
-## 0. Ưu tiên còn lại ngày 03/12/2026
+## 0. Nhật ký kế hoạch ngày 03/12/2026
 
-HPA, Cluster Autoscaler và backup/restore vẫn thuộc phạm vi nghiệm thu dev đã chốt. Đề xuất Cloudflare Access/Tunnel/WAF là phần mở rộng, không thay thế hoặc làm mất các chặng H/I/J.
+Tại mốc 03/12, Cloudflare mới ở bước nghiên cứu. Kế hoạch chính thức ngày 12/12 ở đầu trang đã đưa Access, Tunnel và bảo vệ ứng dụng vào chặng 3–4.
 
 | Phần | Bằng chứng hiện có | Phần còn lại |
 | --- | --- | --- |
@@ -38,14 +84,14 @@ HPA, Cluster Autoscaler và backup/restore vẫn thuộc phạm vi nghiệm thu 
 | Backup/restore | Terraform RDS có backup_retention_period=1; có runbook nhiều lớp | Kiểm trạng thái backup thật; lịch/retention/encryption/permissions; restore RDS/etcd/state/key/config và số đo RPO/RTO chưa nghiệm thu |
 | Cloudflare | Mới nghiên cứu Access/Tunnel, WAF/rate limiting, Turnstile tùy chọn | Chưa chọn hostname/policy, chưa triển khai; làm sau các năng lực dev cốt lõi |
 
-Thứ tự tiếp tục: Alloy/Loki logging -> Java agent/Alloy/Tempo tracing và correlation -> nghiệm thu observability -> blue-green/analysis/rollback -> HPA trên capacity sẵn có -> CA với hai ASG và bài scale 2-4 worker -> restore drills/evidence/rehearsal. Thiết lập/kiểm backup nền trước các bài gây gián đoạn; không chờ đến cuối mới bắt đầu giữ bản sao. Cloudflare nằm ở phần mở rộng sau các chặng cốt lõi, dashboard tiếp tục dùng SSM đến khi có lớp truy cập được bảo vệ.
+Thứ tự lịch sử đi từ logging, tracing đến Analysis, HPA và CA. Giữ đường SSM cho dashboard trong khi chờ nghiệm thu Access.
 
 Luồng autoscaling cần chứng minh: tải làm HPA tăng replicas -> Pod không xếp được vì thiếu tài nguyên -> CA tăng desired ASG phù hợp -> bootstrap/join Node Ready -> Pod chạy; giảm tải thì giảm Pod và thu hồi Node theo stabilization/PDB/drain/NTH. HPA CPU/RAM dùng Metrics Server; CA không chỉ dựa vào một ngưỡng CPU EC2. Phối hợp Terraform desired và Argo/Helm replicas để các controller không kéo ngược giá trị.
 
 Restore tập trung: RDS vào DB kiểm thử riêng rồi xác minh dữ liệu/migration history; etcd cùng PKI/signing/encryption config liên quan trong môi trường cô lập; Terraform state với backend/version/key access; age key/repo credentials và GitOps release có thể phục hồi. Telemetry PVC có chính sách phục hồi tùy mục tiêu giữ dữ liệu; Git không thay backup DB/etcd/private keys. Chưa tự sửa source, cài HPA/CA hoặc tạo/restore tài nguyên AWS trong lần cập nhật kế hoạch này.
 
 
-Trạng thái vận hành hiện tại: dev đã bật lại tối03/12, node/workload/monitoring đã hồi phục và Slack delivery đã nghiệm thu; kiểm trạng thái live lại trước lần thao tác tiếp theo. Đọc [trạng thái bật/tắt](dev-power-state.md) và [nhật ký monitoring](https://github.com/Vinh5905/blog-gitops/blob/main/docs/monitoring-dev.md) khi resume. Slack routing/delivery đã được thử thực tế; chưa nghiệm thu logic ba rule với lỗi thật, logging/tracing, external probe hoặc đầy đủ SLO.
+Ghi nhận lịch sử ngày 03/12: dev đã bật lại tối03/12, node/workload/monitoring đã hồi phục và Slack delivery đã nghiệm thu; kiểm trạng thái live lại trước lần thao tác tiếp theo. Đọc [trạng thái bật/tắt](dev-power-state.md) và [nhật ký monitoring](https://github.com/Vinh5905/blog-gitops/blob/main/docs/monitoring-dev.md) khi resume. Slack routing/delivery đã được thử thực tế; chưa nghiệm thu logic ba rule với lỗi thật, logging/tracing, external probe hoặc đầy đủ SLO.
 
 ## 1. Điểm xuất phát 18/11 đã có bằng chứng (lịch sử)
 
@@ -74,7 +120,7 @@ Metadata release được chọn từ pipeline thành công. Khi cần build sou
 - Bật webhook/auto-sync cho app sau khi config/migration/R1 ổn định. Ban đầu dùng `selfHeal: true`, `prune: false`, giữ polling dự phòng.
 - HPA, Cluster Autoscaler, launch/join/drain và backup/restore nằm trong phạm vi nghiệm thu dev theo kế hoạch gốc.
 
-## 3. Thứ tự hướng dẫn từ điểm hiện tại
+## 3. Lộ trình gốc và các tiêu chí kiểm tra lại
 
 | Chặng | Phần code trọng tâm sẽ hướng dẫn | Chạy ở đâu | Kết quả để chuyển bước |
 | --- | --- | --- | --- |
@@ -87,7 +133,7 @@ Metadata release được chọn từ pipeline thành công. Khi cần build sou
 | G | Prometheus/Grafana/Alertmanager, Loki/Tempo, một release Alloy và Java agent | Infra cho storage/IAM cần thiết, GitOps cho chart/values, source PR cho instrumentation | Request thật có metrics/log/trace liên kết, alert firing/resolved |
 | H | Blue-green R2, preview smoke, analysis, promote/abort và revert | Source/GitOps cùng Argo Rollouts | Giữ được bản đang phục vụ khi release lỗi, revert hội tụ về digest tốt |
 | I | HPA → Cluster Autoscaler → ASG và kiểm launch/drain | HPA/CA qua GitOps, IAM/ASG/lifecycle qua infra | Tải làm tăng pod/node, giảm tải drain được, Terraform không giành desired |
-| J | Backup/restore, tổng hợp evidence và rehearsal demo | Theo runbook vận hành từng lớp | Khôi phục dữ liệu thật của bài test, đo RPO/RTO và hoàn tất checklist |
+| J | Backup/restore và tổng hợp kết quả | Runbook từng lớp | Đối chiếu thêm năm chặng chính thức ở đầu trang trước khi chốt dev |
 
 Chặng C và D là hai phần của cùng Application app. Chart được hoàn thiện trước lần full sync đầu tiên để Job có dependency và workload đích rõ ràng. Chặng E có thể làm song song B–D. Chặng G cần hoàn tất trước bài analysis dựa trên Prometheus ở H.
 
@@ -167,4 +213,4 @@ Hồ sơ demo gồm source/infra/GitOps SHA, pipeline/artifact/digest, log migra
 5. Ghi trạng thái đã có code, đã qua CI và đã chạy trên dev riêng theo bằng chứng. Mỗi checkpoint cập nhật [tiến độ](tien-do-dev.md) với lệnh/kết quả thực tế.
 6. Giữ cấu hình/key nhạy cảm ngoài log và artifact công khai. Tạo các giá trị giả cho việc kiểm CI/render.
 
-Điểm tiếp tục được chọn là chặng B, sau lượt kiểm lại nền A. Các thông tin đầu vào cần đối chiếu đầu tiên là endpoint RDS hiện tại, các key cấu hình/secret đang có, registry access và candidate release đã publish.
+Để bắt đầu phiên mới, đọc [bảng nghiệm thu](tien-do-dev.md) rồi chọn phần còn thiếu trong [checklist vận hành](04-nghiem-thu-va-van-hanh.md).

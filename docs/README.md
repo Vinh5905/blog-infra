@@ -4,7 +4,7 @@
 
 Ngày đối chiếu: **18/10/2026**. Ngôn ngữ hướng dẫn: tiếng Việt.
 
-**Điểm tiếp tục cập nhật 18/11/2026** nằm trong [kế hoạch hoàn thiện dev](ke-hoach-hoan-thien-dev.md). Lộ trình này kết hợp các chặng gốc với Checkov, webhook/auto-sync Argo CD và Alloy dùng chung cho log/trace. Các ghi nhận 18/10 và 13/11 bên dưới cung cấp ngữ cảnh lịch sử, còn [tiến độ dev](tien-do-dev.md) ghi bằng chứng đã nhận ở các phiên tiếp theo.
+**Điểm tiếp tục 12/12/2026.** Xem [kết quả dev](tien-do-dev.md), [hai ASG](worker-pools-per-az.md) và [kế hoạch khôi phục](ke-hoach-hoan-thien-dev.md). Các bảng thiết kế gốc bên dưới dùng để tra cứu.
 
 ## 1. Phạm vi và cách đọc
 
@@ -179,7 +179,7 @@ Foundation và cluster dùng **hai state key**, không phải hai workspace dùn
 | Argo CD ban đầu | Bootstrap Ansible/Helm | Bản đầu giữ infra sở hữu release Argo CD; Argo chưa tự quản chính nó |
 | Cấu hình CMP của repo-server | Cùng chủ sở hữu Argo CD bootstrap | GitOps app không được tự sửa pod giải mã |
 | Controllers platform sau bootstrap, app, policy, dashboards | Argo CD | Không chạy Helm upgrade tay cùng release đang do Argo quản |
-| `desired_capacity` của ASG sau bootstrap | Operator hiện tại; Cluster Autoscaler khi được triển khai | Terraform bỏ qua desired theo API module hỗ trợ |
+| Desired capacity của hai ASG khi dev hoạt động | Cluster Autoscaler | Terraform quản lý giới hạn và discovery tags, bỏ qua thay đổi desired sau bootstrap |
 | Selector active/preview | Argo Rollouts | Argo CD không giành lại trường hash |
 | Replicas khi bật HPA | HPA | Chart/Argo cần tránh ghi đè liên tục |
 

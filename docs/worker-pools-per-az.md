@@ -8,7 +8,7 @@ Cập nhật ngày 02/12/2026. PR #11 đã merge và người vận hành đã a
 - `ap-southeast-1b`: thêm ASG riêng; bình thường min 1, max 2.
 - Tổng công suất bình thường từ hai đến bốn worker. Cho phép min 0 theo từng AZ khi tạo từng giai đoạn hoặc tắt dev.
 - Hai ASG đăng ký cùng target group ALB và dùng chung cluster Kubernetes.
-- Giữ `ignore_desired_capacity_changes = true` để Terraform không ghi đè desired do vận hành hoặc Cluster Autoscaler quản lý sau này. Cluster Autoscaler chưa được cài trong thay đổi này.
+- Terraform giữ `ignore_desired_capacity_changes = true`. Cluster Autoscaler điều chỉnh desired khi cụm hoạt động. Không áp lại cấu hình create-only để giảm chi phí thường ngày.
 
 ## Các file và luồng
 
@@ -57,7 +57,7 @@ Alarm đếm MatchedEvents từ rule lỗi của từng runbook, threshold 3 tro
 - Metrics Server trả dữ liệu cả hai worker. Calico, kube-proxy và EBS CSI node plugin trên 1b đều Ready. Hai ALB target instance:30080 healthy; hai Application app/config Synced/Healthy; cả năm Rollout Healthy với một Ready replica mỗi workload.
 - Người vận hành đã gửi output Terraform cấu hình bình thường: cả hai AZ có min 1/max 2. Plan steady trước đó chỉ cập nhật output min của AZ 1b từ 0 thành 1, không thay đổi hạ tầng thực tế. Kết quả output cuối do người vận hành cung cấp, không phải một lần đọc AWS mới.
 
-## Thứ tự triển khai
+## Lịch sử chuyển đổi ASG ngày 02/12, không chạy lại trên cụm đã chuyển
 
 1. Commit đúng code hai ASG, mirror và tài liệu này. Giữ phần monitoring hoặc các thay đổi dở không thuộc chặng này ngoài commit.
 2. Mở PR và chờ Terraform validation gate, Ansible syntax gate, Checkov Terraform gate. Không ghi nhận CI đã pass khi chưa có run thực tế.
@@ -74,10 +74,10 @@ Alarm đếm MatchedEvents từ rule lỗi của từng runbook, threshold 3 tro
 
 EBS gắn với AZ. Một worker pool tối thiểu ở mỗi AZ giúp có nơi chạy lại Pod dùng EBS khi ASG tạo node thay thế trong đúng AZ, nhưng không biến một EBS thành volume dùng xuyên AZ. Hỏng toàn AZ vẫn cần phương án phục hồi dữ liệu tương ứng.
 
-Hai ASG không tự biến control plane đơn, Prometheus một replica hoặc RDS hiện tại thành HA hoàn chỉnh. Chặng này chuẩn bị worker capacity theo AZ; triển khai monitoring/observability, HPA/CA và backup/restore còn là các mốc tiếp theo.
+## Nghiệm thu sau PR #15 và #16 ngày 12/12/2026
 
-## Trạng thái còn chờ
+[workers.tf](../terraform/environments/dev/cluster/workers.tf) gắn `k8s.io/cluster-autoscaler/enabled=true` và `k8s.io/cluster-autoscaler/blogapp-dev=owned`. [Role IAM](../terraform/environments/dev/cluster/cluster-autoscaler-iam.tf) dùng OIDC cho `system:serviceaccount:kube-system:cluster-autoscaler`. Các quyền thay đổi SetDesiredCapacity và TerminateInstanceInAutoScalingGroup có điều kiện theo tag. Khi debug, kiểm tra cả discovery lẫn điều kiện IAM.
 
-Smoke HTTPS sau thay đổi topology và bài scale 2→4 hoặc drain/termination khi nghiệm thu HPA/CA. Worker 1b đã bootstrap/join và xác minh TLS/metrics/ALB thành công; chưa gọi đó là đã kiểm thử mọi tình huống failover hoặc HA của workload.
+[Serving CSR](https://github.com/Vinh5905/blog-gitops/blob/main/docs/kubelet-serving-csr.md) đã tự duyệt khi thêm worker thật ở 1b. [Lần thử Autoscaler](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cluster-autoscaler.md) tăng 1b từ 1 lên 2 rồi quay về 1, 1a giữ 1. CloudTrail ghi đúng role gọi thu hồi với giảm desired. Lần đầu controller tự chuyển pod, lần sau ghi ScaleDownEmpty. Xem [phân tích](https://github.com/Vinh5905/blog-gitops/blob/main/docs/troubleshooting/46-autoscaler-self-eviction.md).
 
-Serving CSR vẫn cần approve thủ công: client bootstrap đã tự động, nhưng `serverTLSBootstrap: true` chỉ bật yêu cầu/gia hạn chứng chỉ serving. Ngày 02/12 đã kiểm tra chart PostFinance kubelet-csr-approver 1.2.16 để chuẩn bị hướng dẫn qua GitOps. Chưa thêm source hoặc cài controller vào cluster. Phương án giới hạn DNS EC2 private Singapore và hai subnet 10.10.10.0/24, 10.10.11.0/24, giữ kiểm tra DNS/hostname; không xác minh EC2/ASG qua AWS API.
+Giới hạn 4 worker là tổng max cấu hình. Bài thử dừng ở 3. Chưa kiểm tra mất toàn AZ, refresh khi có tải hoặc khôi phục volume sang AZ khác. Control plane đơn vẫn là điểm lỗi chung.
