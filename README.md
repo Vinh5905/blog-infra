@@ -2,17 +2,17 @@
 
 Repository hạ tầng AWS và bootstrap Kubernetes cho BlogApp, hướng tới môi trường dev dùng **kubeadm trên EC2**.
 
-Cập nhật hồ sơ ngày **13/11/2026**. Repo đã có Terraform bootstrap/foundation/cluster và Ansible tới playbook `50-argocd.yml`. Người vận hành đã gửi kết quả apply, worker tự join/drain, cảnh báo launch và Argo CD chạy trên worker. GitOps đang bắt đầu viết cấu hình; CMP, platform và ứng dụng còn các bước tiếp theo. Xem [tiến độ và điểm tiếp tục](docs/tien-do-dev.md) để phân biệt code, bằng chứng đã nhận và việc cần kiểm tra lại.
+Cập nhật kế hoạch ngày **18/11/2026**. Terraform/Ansible và GitOps nền đã có kết quả từ các phiên trước, source CI đã publish image ứng dụng và migration. Điểm tiếp tục là cấu hình RDS thật, ba Flyway Job và lần phát hành BlogApp trên dev. Lộ trình đã tích hợp Checkov, webhook/auto-sync Argo CD, Alloy dùng chung cho log/trace, HPA/Cluster Autoscaler và backup/restore. Đọc [kế hoạch hoàn thiện dev](docs/ke-hoach-hoan-thien-dev.md) trước, rồi đối chiếu [tiến độ](docs/tien-do-dev.md) để phân biệt bằng chứng đã nhận với trạng thái cần kiểm tra lại.
 
 ## Tài liệu và thứ tự đọc
 
-1. [Lộ trình tổng thể và cách chia repo](docs/README.md).
+1. [Kế hoạch hoàn thiện dev và thứ tự hướng dẫn tiếp theo](docs/ke-hoach-hoan-thien-dev.md), cùng [lộ trình tổng thể và cách chia repo](docs/README.md).
 2. [Terraform và module Registry](docs/01-terraform.md).
 3. [Ansible, kubeadm và worker ASG](docs/02-ansible-kubeadm.md).
 4. [GitOps, Argo CD, migration và observability](docs/03-gitops-dev.md).
 5. [Nghiệm thu, rollback, backup và vận hành](docs/04-nghiem-thu-va-van-hanh.md).
 
-Các tài liệu bổ trợ và code mẫu được giữ cùng trong `docs/`: [Terraform cho người mới](docs/terraform-cho-nguoi-moi.md), [code mẫu network](docs/examples/foundation-network/README.md) và [bài lab AWS Console](docs/05-thuc-hanh-thu-cong-aws-console.md).
+Các tài liệu bổ trợ được giữ cùng trong `docs/`, gồm [Terraform cho người mới](docs/terraform-cho-nguoi-moi.md) và [bài lab AWS Console](docs/05-thuc-hanh-thu-cong-aws-console.md).
 
 ## Ranh giới ba repo
 
@@ -30,7 +30,7 @@ Tài liệu gốc dùng tên dự kiến `blogapp-infra` và `blogapp-gitops`; t
 2. **D2–D3:** Terraform tạo VPC/subnets, IAM, buckets, RDS, ALB public, NLB API private, automation host, control plane và worker ASG khởi đầu bằng 0. Foundation và cluster là hai root/state riêng; foundation không phụ thuộc ngược cluster.
 3. **D4–D6:** Ansible chạy từ automation host qua SSM, cấu hình OS/runtime, kubeadm init, Calico/CCM và workload identity. Hoàn thiện launch workflow trước khi tăng ASG lên hai worker; kiểm DNS, topology, storage và kubelet TLS/resource metrics theo các cổng bootstrap/GitOps.
 4. **D7–D9:** bootstrap Argo CD/CMP; GitOps cài platform. Chuẩn bị DB/users và config/secrets trước, chạy migration Jobs rồi triển khai đủ năm workload bằng digest: frontend, gateway, auth, post và comment.
-5. **D10–D12:** thử blue-green/promote/abort/revert, metrics/logs/traces, HPA → Cluster Autoscaler → ASG tự join/drain, backup và restore; lưu evidence rồi mới nghiệm thu dev hoàn chỉnh.
+5. **D10–D12:** thêm Checkov cho infra/GitOps, webhook và auto-sync; triển khai metrics/logs/traces với Alloy nhận log/trace; thử blue-green/promote/abort/revert, HPA → Cluster Autoscaler → ASG tự join/drain, backup/restore và lưu evidence nghiệm thu.
 
 Đường request dự kiến: Internet → ALB HTTPS → Traefik NodePort → frontend hoặc gateway `/api` → business services → RDS MySQL với ba database logic. Quản trị cluster đi qua SSM/automation host và NLB private.
 

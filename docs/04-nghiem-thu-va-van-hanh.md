@@ -2,6 +2,8 @@
 
 Chương này là checklist nghiệm thu đầy đủ sau implementation và deploy. Các ô bên dưới giữ trạng thái của checklist tổng thể; kết quả bootstrap, launch/termination, OIDC và Argo CD đã nhận được ghi riêng tại [tiến độ dev](tien-do-dev.md). Phần app, observability, backup/restore còn cần bằng chứng trước khi tick nghiệm thu toàn môi trường.
 
+Cập nhật kế hoạch 18/11/2026 đã tích hợp Checkov, webhook/auto-sync và Alloy nhận cả log/trace. Thứ tự thực hiện nằm trong [kế hoạch hoàn thiện dev](ke-hoach-hoan-thien-dev.md).
+
 ## 1. Ghi evidence thế nào?
 
 Mỗi chặng có một bản ghi: thời gian, account/region/cluster, source/infra/GitOps SHA, versions, lệnh thực chạy, kết quả kỳ vọng/thực tế và kết luận. Tách evidence public đã redact với tài liệu private. Không lưu tfstate, plan chứa secret, kubeconfig, decrypted values, password, JWT hay age key trong Git.
@@ -131,6 +133,7 @@ Dev một replica/PDB quá chặt có thể chặn drain; chọn maxUnavailable/
 - [ ] Metrics: mọi target kỳ vọng UP, không 401/403, metric HTTP/JVM/Hikari có đúng labels.
 - [ ] Logs: một lỗi synthetic xuất hiện ở Loki, không có JWT/password; tìm được service/release.
 - [ ] Trace: cùng request có gateway → backend → JDBC, trace_id nối được log.
+- [ ] Alloy nhận OTLP từ Java agent và gửi Tempo, đồng thời thu log về Loki; log theo node không ingest trùng.
 - [ ] Preview metric tách active, query ít traffic/no-data không báo pass giả.
 - [ ] Alert có firing và resolved thực tế tới kênh được cấu hình.
 - [ ] External probe phát hiện được khi app/cluster dev mất; monitoring trong cluster không là nguồn duy nhất.
@@ -218,19 +221,30 @@ terraform -chdir=terraform/environments/dev/cluster show destroy.tfplan
 
 Đây mới là review plan, chưa phải lệnh xóa. Destroy cluster trước foundation; foundation chứa DB/buckets/network cần quyết định riêng và RDS deletion protection. Giữ backend bootstrap tới cuối vòng đời. Kiểm volumes/snapshots/IPs còn lại và chi phí sau dọn. Không chạy destroy vào prod bằng profile dev hoặc bằng script tự chọn workspace.
 
-## 9. CI của infra và GitOps ở cuối chặng dev
+## 9. CI của infra và GitOps trước auto-sync
 
 | Repo / loại run | Checks | Credential |
 |---|---|---|
-| Infra untrusted PR | fmt, validate không backend, lint/scan, Ansible syntax/lint | Không AWS/app secrets |
+| Infra untrusted PR | fmt, validate không backend, Checkov Terraform, Ansible syntax/lint | Không AWS/app secrets |
 | Infra trusted plan | Plan đúng account/root/commit, policy | OIDC plan role, backend quyền hẹp |
 | Infra apply | Saved plan đã review, environment gate, concurrency theo root | OIDC apply role; job private cho Ansible/API |
-| GitOps PR | Helm/schema/CRD validation, digest/release evidence, secret plaintext detection | Synthetic values, không age private key dev |
+| GitOps PR | Helm/schema/CRD validation, Checkov manifest đã render, digest/release evidence, secret plaintext detection | Synthetic values, không age private key dev |
 | GitOps trusted config/sync gate | Verify candidate và signature, config revision/health trước app, smoke sau sync | Quyền dev tối thiểu; không source cluster-admin |
 
 OIDC cho GitHub-hosted runner không tạo route vào VPC. Terraform AWS API job và Ansible/private API job có thể chạy ở những môi trường mạng khác nhau, nhưng gắn cùng reviewed commit/evidence. Untrusted PR không được chạy trên privileged automation host.
 
 Pin Actions/tools, giữ required check names ổn định và aggregate gate fail khi dependency unexpectedly skip. Khi plan stale do drift, replan/review thay vì apply một plan khác với cái đã duyệt. Không tự apply mọi drift nếu đang có incident change.
+
+### 9.1 Bằng chứng policy và triển khai theo sự kiện
+
+- [ ] Có baseline, tập Check ID enforce và các ngoại lệ được giải thích theo resource.
+- [ ] PR cấu hình vi phạm bị Checkov/required check chặn merge; sửa cùng PR thì qua.
+- [ ] Push event từ `blog-gitops` được GitHub giao thành công tới endpoint webhook HTTPS có shared secret.
+- [ ] Argo CD tự refresh/sync đúng revision sau merge, config sẵn trước migration và app Healthy sau các bước rollout của release.
+- [ ] Self-heal phục hồi drift của một trường workload do GitOps sở hữu.
+- [ ] Polling phát hiện thay đổi khi bài thử webhook gián đoạn, timeline được lưu.
+
+Ghi riêng thời gian delivery/refresh/sync và thời điểm promote nếu rollout có bước pause. [Thiết kế Checkov/webhook](https://github.com/Vinh5905/blog-gitops/blob/main/docs/ke-hoach-dev-checkov-argocd-webhook.md).
 
 ## 10. Checklist dev hoàn chỉnh
 
@@ -240,6 +254,7 @@ Pin Actions/tools, giữ required check names ổn định và aggregate gate fa
 - [ ] Cluster Ready, CNI/DNS/CCM/topology/CSI/metrics-server đạt.
 - [ ] Workload identity pass cả allow và deny, không dùng broad node role thay thế.
 - [ ] Argo/CMP/config/app có owner riêng và restore được key/repo access.
+- [ ] Checkov infra/GitOps, webhook/auto-sync, self-heal và polling fallback đã có evidence.
 - [ ] Năm app bằng digest đúng CI release; migration tách startup, runtime quyền DB hẹp.
 - [ ] Smoke browser/curl qua hostname thật, JWT/ownership đúng.
 - [ ] R1→R2 preview/analysis/promote/abort/revert có evidence.

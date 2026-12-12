@@ -4,6 +4,8 @@
 
 Ngày đối chiếu: **18/10/2026**. Ngôn ngữ hướng dẫn: tiếng Việt.
 
+**Điểm tiếp tục cập nhật 18/11/2026** nằm trong [kế hoạch hoàn thiện dev](ke-hoach-hoan-thien-dev.md). Lộ trình này kết hợp các chặng gốc với Checkov, webhook/auto-sync Argo CD và Alloy dùng chung cho log/trace. Các ghi nhận 18/10 và 13/11 bên dưới cung cấp ngữ cảnh lịch sử, còn [tiến độ dev](tien-do-dev.md) ghi bằng chứng đã nhận ở các phiên tiếp theo.
+
 ## 1. Phạm vi và cách đọc
 
 Bộ tài liệu này cụ thể hóa thiết kế trong `blog_app_microservices/docs/Kien-truc-DevOps-BlogApp copy.md`, đối chiếu mã nguồn tại commit `2ea267fe642725956d7c6e0d00b848db43d8c4fc` và sơ đồ BlogApp DevOps Architecture bạn cung cấp. Bạn đã xác nhận đây đúng là tài liệu kiến trúc cần dùng.
@@ -117,9 +119,9 @@ Chưa chốt EC2 size và giá tiền cố định. Bắt đầu đánh giá con
 Ba repo theo tên thực tế:
 
 ```text
-blog_app_microservices/       # Source và CI; chưa audit lại ở lần bàn giao
-blog-infra/                  # Terraform/Ansible đã có tới Argo CD cơ bản
-blog-gitops/                 # Đã tạo, public; checkout hiện chỉ có README
+blog_app_microservices/       # Source CI đã publish app và migration image
+blog-infra/                  # Terraform/Ansible, lifecycle và Argo CD/CMP bootstrap
+blog-gitops/                 # Projects/root/platform có code; app chart còn cần hoàn thiện
 ```
 
 Infra và GitOps đã có remote; bỏ qua các ví dụ tạo repo nếu tiếp tục môi trường này. Trạng thái commit và phần còn chờ nằm trong [tiến độ dev](tien-do-dev.md).
@@ -196,10 +198,10 @@ Mỗi resource chỉ có một bộ điều khiển chính. “Dùng cả Terraf
 | D6 | Self-hosted workload identity, CSI, metrics-server | Pod role đúng; PVC gắn AZ đúng; `kubectl top` hoạt động |
 | D7 | Bootstrap Argo CD/CMP, repo credential, root/projects | Render secret được, không leak plaintext; app khác repo/path bị chặn |
 | D8 | Platform cơ sở, RDS DB/users, migration artifact/Job | CRD/controller sẵn; migration thành công trước rollout |
-| D9 | Helm deploy năm workload và ingress/TLS | Smoke qua hostname thật; imageID/digest đúng release |
-| D10 | Rollouts, Prometheus/Grafana, Loki/Alloy, Tempo/OTel | Preview/promote/abort hoạt động; request có metric/log/trace |
+| D9 | Helm deploy năm workload và ingress/TLS; thêm Checkov infra/GitOps và webhook/auto-sync sau R1 ổn định | Smoke qua hostname thật; imageID/digest đúng release; policy chặn PR lỗi và merge GitOps kích hoạt sync |
+| D10 | Rollouts, Prometheus/Grafana/Alertmanager, Loki và Tempo; Alloy nhận log/trace, Java agent tạo span | Preview/promote/abort hoạt động; request có metric/log/trace |
 | D11 | HPA → CA → ASG, termination handler và failure tests | Scale-out tự join; scale-in drain; Terraform không reset số node |
-| D12 | Backup, restore thử, workflow CI cho infra/GitOps và bàn giao | Khôi phục được, có evidence; mới đánh dấu dev hoàn chỉnh |
+| D12 | Backup, restore thử, tổng hợp evidence CI/GitOps và bàn giao | Khôi phục được, có evidence; mới đánh dấu dev hoàn chỉnh |
 
 Vẫn có thể học theo từng chặng. D0–D6 làm trước giúp tách lỗi AWS/Linux/Kubernetes khỏi lỗi application. D7–D12 là phần cùng làm để đến môi trường dev hoàn chỉnh, không bỏ Argo CD sang một dự án không có lịch thực hiện.
 
