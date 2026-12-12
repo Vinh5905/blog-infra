@@ -84,8 +84,10 @@ module "workers" {
   ]
 
   autoscaling_group_tags = merge(local.worker_tags, {
-    "aws-node-termination-handler/managed" = "true"
-    WorkerAZ                               = each.key
+    "aws-node-termination-handler/managed"  = "true"
+    "k8s.io/cluster-autoscaler/enabled"     = "true"
+    "k8s.io/cluster-autoscaler/blogapp-dev" = "owned"
+    WorkerAZ                                = each.key
   })
 }
 
