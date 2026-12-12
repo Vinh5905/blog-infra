@@ -183,3 +183,13 @@ output "oidc_logs_bucket_name" {
   description = "S3 bucket containing CloudFront OIDC access logs"
   value       = module.oidc_logs_bucket.s3_bucket_id
 }
+
+output "k8s_backup_bucket_name" {
+  description = "S3 bucket for encrypted Kubernetes backups"
+  value       = module.k8s_backup_bucket.s3_bucket_id
+}
+
+output "k8s_backup_bucket_arn" {
+  description = "ARN of the Kubernetes backup bucket"
+  value       = module.k8s_backup_bucket.s3_bucket_arn
+}
