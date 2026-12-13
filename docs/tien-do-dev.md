@@ -1,5 +1,145 @@
 # Tiến độ dev và điểm tiếp tục
 
+## 13/12/2026 — 3.6c Review và merge GitOps Tunnel PR 55
+
+Tự review phần Tunnel, bổ sung quy tắc SOPS cho secrets/dev, kiểm tra ciphertext và 5 ca hồi quy cho bootstrap Secret. Test SOPS thực với token giả PASS, không giải mã token thật hoặc đọc age private key. PR https://github.com/Vinh5905/blog-gitops/pull/55 squash merge thành 93dabcabd715ca268376368853b01d87458e5f69 lúc 05:16:36 UTC (12:16:36 ICT). CI https://github.com/Vinh5905/blog-gitops/actions/runs/49070655368 PASS toàn bộ, gồm CLI token-file trên image ghim digest chạy non-root/read-only/network none và các gate GitOps hiện có.
+
+GitOps main đã có cấu hình nhưng chưa bootstrap AppProject hoặc Secret, chưa sync connector, chưa có route và chưa kiểm thử Access/MFA live. Root có thể nhận Application mới sau merge, Application này vẫn sync thủ công. Không bật AWS. Bước tiếp theo cần người vận hành bật control plane và worker để triển khai, theo SSM tương tác. Những commit backup và chỉnh sửa infra trước đó chưa được gộp vào PR GitOps này.
+
+## 13/12/2026 — 3.6b Chuẩn bị connector Kubernetes offline
+
+Người vận hành xác nhận đã chạy script mã hóa token. Kiểm tra chỉ ciphertext và metadata cho thấy Secret đúng namespace cloudflare-tunnel, tên cloudflared-token và key token. Không giải mã, không đọc age private key. GitOps nhánh feat/cloudflare-tunnel thêm AppProject riêng, Application sync thủ công, ServiceAccount không gắn API token và Deployment một replica. Image 2026.12.0 được xác minh manifest registry và ghim digest cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254.
+
+Chuẩn bị script nạp Secret tương tác qua SSM, cùng mô hình Grafana. Bản SOPS là backup, chưa có reconcile tự động cho Secret. Cần người vận hành nhập token vào prompt ẩn trên control plane trong bước live. Chưa tạo Secret hoặc Deployment trên cluster. Chi tiết ở blog-gitops/docs/cloudflare-tunnel-dev.md.
+
+PASS kubectl kustomize, gate Ruby kiểm quyền/namespace/không nhúng token/manual sync, YAML workflow CI và diff check. Test bootstrap với token giả PASS không in token và chặn stdin không tương tác, không gọi cluster. Chưa chạy container runtime, egress hoặc full CI. Python tạm lỗi ensurepip/interpreter đã được thay bằng Ruby cho kiểm tra YAML. Chưa commit/push/merge. Chuẩn bị file không cần bật AWS. Khi đến nghiệm thu live cần control plane, worker và dịch vụ dashboard hoạt động; automation host chỉ cần nếu dùng playbook qua host.
+
+## 13/12/2026 — 3.6a Tunnel đã tạo, chuẩn bị mã hóa token
+
+Ảnh xác nhận Tunnel blogapp-dev-dashboards có ID d3e199ca-f36b-4fdd-94c5-6c192753b268. Chưa có bằng chứng connector kết nối. GitOps nhánh feat/cloudflare-tunnel từ origin/main a59958a thêm scripts/encrypt-cloudflared-token.py và docs/cloudflare-tunnel-dev.md. Script nhập token ẩn trên Mac, mã hóa Secret cloudflare-tunnel/cloudflared-token bằng public recipient sẵn có qua SOPS stdin. File đích secrets/dev/cloudflared-token.enc.yaml chưa được Application quản lý. Không đọc age private key, chưa nhập token thật, chưa giải mã hoặc apply.
+
+Kiểm tra script với token giả đã PASS mã hóa SOPS, quyền 0600 và từ chối ghi đè. git diff --check PASS với core.autocrlf=input. Chưa commit hoặc push. Bước nhỏ tiếp theo là người vận hành chạy script với token thật, sau đó chuẩn bị Deployment, AppProject và cơ chế nạp Secret. Chưa sửa Deployment trong bước này.
+
+## 13/12/2026 — 3.5 Người vận hành đã lưu Access Application
+
+Người vận hành xác nhận đã lưu Application Argo CD. Hướng dẫn cấu hình hostname argocd-dev.todicode.tech, hai email cụ thể, Google IdP và MFA TOTP 8 giờ. Chưa đọc lại cấu hình đã lưu hoặc kiểm thử allow/deny và MFA qua ứng dụng. Tiếp theo hướng dẫn tạo remotely-managed Cloudflare Tunnel tên blogapp-dev-dashboards, dừng ở màn hình cài connector. Dự kiến cloudflared chạy trong Kubernetes, cấu hình qua GitOps, token được giữ bí mật. Chưa xác nhận Tunnel đã tạo, chưa deploy connector hoặc tạo route.
+
+## 13/12/2026 — 3.4d Đối chiếu cấu hình MFA tổ chức
+
+Ảnh xác nhận Authenticator application On, thời hạn 8 hours, Use identity provider MFA Off và Apply global MFA settings by default chưa chọn. Chưa có bằng chứng đăng ký TOTP hay kiểm thử MFA. Bước 3.5 hướng dẫn tạo Access Application đầu tiên cho argocd-dev.todicode.tech, chỉ Google IdP, Allow email cụ thể và Custom MFA settings với TOTP 8 giờ. Chưa tạo Tunnel hoặc công bố route.
+
+## 13/12/2026 — 3.4c Google IdP Test thành công, PKCE tắt
+
+Người vận hành xác nhận đã Save Google IdP và Test đăng nhập thành công. PKCE do người vận hành tắt. Chưa kiểm thử Access Application, danh sách email hoặc MFA. Bước tiếp theo chuẩn bị Independent MFA trong Access settings, đề xuất Authenticator application và thời hạn 8 giờ. Áp dụng yêu cầu MFA riêng cho từng dashboard khi tạo Application để giới hạn phạm vi. Tham khảo https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/independent-mfa/.
+
+## 13/12/2026 — 3.4b Người vận hành đã tạo OAuth client
+
+Người vận hành xác nhận hoàn thành consent screen và tạo OAuth client. Hướng dẫn dùng Web application, origin https://todicode.cloudflareaccess.com và callback https://todicode.cloudflareaccess.com/cdn-cgi/access/callback. Chưa đọc hoặc lưu Client Secret. Tiếp theo nhập trực tiếp vào Zero Trust > Integrations > Identity providers > Google và chạy Test. Chưa xác minh đăng nhập thành công hoặc MFA.
+
+## 13/12/2026 — 3.4a Tạo Google Cloud Project
+
+Ảnh Google Cloud Console xác nhận project todicode-zero-trust đã được tạo và chọn. Tiếp theo cấu hình OAuth consent screen với tên Todicode Zero Trust, audience External và email quản trị. Chưa tạo OAuth client hoặc cấu hình Google IdP tại Cloudflare.
+
+## 13/12/2026 — 3.3 Xác nhận tổ chức Zero Trust
+
+Ảnh Account details xác nhận Team domain đã đổi thành todicode.cloudflareaccess.com. Dùng https://todicode.cloudflareaccess.com/cdn-cgi/access/callback khi tạo OAuth client theo [hướng dẫn Google của Cloudflare](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/). Chưa cấu hình đăng nhập Google, chính sách Access hoặc MFA. Bước 3.4a là tạo project Google Cloud riêng cho đăng nhập dashboard.
+
+## 12/12/2026 — 3.2d Xác minh DNS sau khi kích hoạt
+
+Resolver máy và Google DNS đều trả magnolia.ns.cloudflare.com và moura.ns.cloudflare.com. Bốn CNAME khớp file import. HTTPS thông thường trả 200 cho BlogApp, OIDC discovery và JWKS. App và OIDC vẫn trả trực tiếp CNAME AWS (DNS only). Thông báo kích hoạt zone không xác nhận proxy cho từng hostname. Chưa kiểm tra lại delivery webhook có chữ ký.
+
+Tiếp theo kiểm tra tổ chức Zero Trust trong tài khoản quản lý zone. Nếu chưa có, tạo team gói Free. Chưa mở dashboard cho đến khi có Access và MFA.
+
+## 12/12/2026 — 3.2c RDAP đã ghi nhận Cloudflare
+
+Sau lỗi Save, kiểm tra lại RDAP thấy đúng magnolia.ns.cloudflare.com và moura.ns.cloudflare.com, delegationSigned=false. Chưa rõ nguyên nhân lỗi cũ. Resolver máy vẫn trả NS OrderBox nhưng cả bốn CNAME khớp. HTTPS không ép IP trả 200 cho app, discovery và JWKS. GET /api/webhook trả 400, chưa thử delivery có chữ ký. Giữ DNS only và Security Group hiện tại. Kiểm tra lại khi Cloudflare Active và resolver cập nhật.
+
+## 12/12/2026 — 3.2b Namify báo lỗi khi lưu Custom nameservers
+
+Sau khi tải lại và xác minh trình duyệt, Save vẫn báo “Something went wrong, please try again!”. RDAP vẫn trả bốn NS cont603385, Google DNS trả NS tech-domains. Chưa xác nhận chuyển thành công. Nhờ Namify kiểm tra mapping domain và lỗi lưu trước khi thử tiếp.
+
+Resolver cục bộ trả NXDOMAIN cho truy vấn A của app và OIDC. Google DNS vẫn trả CNAME và IP. Dùng curl --resolve với IP vừa tra, giữ hostname và kiểm tra TLS, trang chủ và OIDC discovery đều trả 200. Chưa xác định nguyên nhân chênh lệch DNS. Sau khi xử lý cần kiểm tra lại không ép IP.
+
+## 12/12/2026 — 3.2b Chuẩn bị zone Cloudflare, chưa chuyển NS
+
+Quick scan trả 0 bản ghi. Sau khi nhập file, giao diện hiển thị 4 CNAME DNS only, TTL 600 giây. Cloudflare cấp magnolia.ns.cloudflare.com và moura.ns.cloudflare.com. Truy vấn trực tiếp cả hai từ máy kiểm tra bị timeout, chưa xác minh được câu trả lời CNAME.
+
+Registrar hiển thị get-tech, Cloudflare nhận diện cont603385, resolver trả tech-domains (đều thuộc OrderBox). RDAP xác nhận delegationSigned=false và bốn NS đã đăng ký để rollback là cont603385.venus.orderbox-dns.com, cont603385.mercury.orderbox-dns.com, cont603385.mars.orderbox-dns.com và cont603385.earth.orderbox-dns.com. SOA trả tech-domains.earth.orderbox-dns.com. Người vận hành báo bảng DNS ở registrar trống nhưng cả bốn CNAME công khai vẫn khớp file import. Chưa xác nhận các dịch vụ ngoài BlogApp. Giữ ALB nhận lưu lượng trực tiếp khi ứng dụng dùng DNS only.
+
+## 12/12/2026 — 3.2a Đối chiếu DNS công khai trước khi chuyển zone
+
+Người vận hành xác nhận quản lý cả domain và Cloudflare. Qua dig CNAME, dev.blogapp trỏ ALB và oidc.dev.blogapp trỏ CloudFront. Hai CNAME xác thực khớp DescribeCertificate của ACM ở Singapore và us-east-1, trạng thái ISSUED. Trang chủ, OIDC discovery và JWKS trả HTTP 200. Dự kiến giữ cả bốn ở DNS only trong lần chuyển đầu. Không đưa private zone API lên DNS công khai.
+
+Chưa đổi nameserver. Cần đối chiếu export đầy đủ ở nhà cung cấp DNS hiện tại với Cloudflare, gồm dịch vụ khác, MX, TXT, CAA, wildcard, delegation và DNSSEC. Không dựa riêng vào quick scan. Trước chuyển cần lưu NS cũ và giữ zone cũ hoạt động để có đường lui. Sau chuyển kiểm tra lại cả bốn CNAME, HTTPS, OIDC và webhook.
+
+## 12/12/2026 — 3.1 Kiểm kê Dashboard Access & Zero Trust (chỉ đọc)
+
+14:53 UTC, kiểm tra qua SSM bằng kubectl get svc, deploy, ds và ingress trên các namespace. argocd-server 1/1, ClusterIP 80/443, server.insecure=true, Ingress chỉ khớp Exact /api/webhook. monitoring-grafana 1/1, ClusterIP 80. Controller Rollouts 2/2, chart tắt dashboard, chưa thấy Service dashboard hoặc Deployment/DaemonSet cloudflared. Giữ SSM, port-forward và webhook hiện tại. Cần xác minh bảo vệ chặng connector tới Service và giới hạn quyền dashboard Rollouts trước khi mở route.
+
+dig NS todicode.tech trả nameserver OrderBox. Route 53 api.dev.blogapp.todicode.tech là private zone. CNAME dev.blogapp.todicode.tech trỏ ALB, SAN đang phục vụ chỉ có hostname này. Cả ba tên trong kế hoạch và ba lựa chọn một cấp đều trả NXDOMAIN tại thời điểm kiểm tra. Chưa xác minh quyền quản trị zone, bản ghi đầy đủ hoặc gói Cloudflare của chủ domain.
+
+Đề xuất nếu dùng full setup với [Universal SSL](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/) của zone todicode.tech thì dùng argocd-dev, grafana-dev và rollouts-dev trực tiếp dưới domain gốc. [Zero Trust Free](https://www.cloudflare.com/plans/) có thể đủ cho nhóm nhỏ. Chưa chốt DNS hoặc phát sinh tài nguyên. Trước khi chuyển nameserver phải kiểm kê toàn zone, gồm xác thực ACM, OIDC và dịch vụ ngoài dự án. Nếu không kiểm soát domain gốc, cân nhắc domain riêng hoặc giữ SSM. Tạo Access và MFA trước khi công bố route. Kiểm tra tài nguyên worker, chi phí NAT và chính sách mạng trước khi cài connector.
+
+## 12/12/2026 — 2.5–2.6 Self-heal, Prune và tổng kết GitOps
+
+Chặng 2 đạt trong phạm vi đã thống nhất. GitOps main a59958a, webhook của PR #54 kích hoạt refresh, root sync sau 7 giây tính từ merge. Đã quan sát refresh định kỳ. Theo quyết định của người vận hành, bỏ qua thử commit khi mất webhook. Giữ promote Green thủ công và tắt auto-prune cho cả 15 Application hiện hữu.
+
+### Cách thử lại trên tài nguyên tạm
+
+1. Chọn tên chưa dùng và nhánh test riêng ngoài đường dẫn platform root. Lượt này dùng test/argocd-reconcile-261212, thư mục tests/drill-sync-261212, commit A 3f356d1 và B 75844d3. A khai báo hai ConfigMap có hậu tố -keep và -remove, annotation drill.blogapp.dev/value=from-git, data.sample=demo. B chỉ bỏ file -remove. Tạo lại fixture khi thử lần sau vì nhánh đã dọn.
+2. Tạo Application tạm drill-sync-261212 trong argocd, project blogapp-dev, đích namespace blogapp-dev, ghim SHA đầy đủ A, bật automated và selfHeal, tắt prune. Xác nhận status.resources chỉ có hai ConfigMap Synced. Ghi UID trước khi thử.
+3. Chạy kubectl -n blogapp-dev annotate cm drill-sync-261212-keep drill.blogapp.dev/value=manual-drift --overwrite. 14:35:12 UTC thấy manual-drift, operation tự động thành công lúc 14:35:13. Đọc lại thấy from-git, UID không đổi.
+4. Chuyển targetRevision của riêng Application thử sang B. Khi prune=false, -remove vẫn tồn tại với requiresPruning=true, Application OutOfSync nhưng Healthy. Sau khi kiểm tra UID, SHA và phạm vi xóa, bật prune riêng cho bài thử. Nếu trạng thái chưa cập nhật, yêu cầu refresh=normal bằng annotation argocd.argoproj.io/refresh trên Application thử. Lượt này đã refresh thủ công, không gọi sync thủ công. Lúc 14:36:04 UTC operation tự động Succeeded, syncResult ghi -remove Pruned, -keep Synced, UID của -keep giữ nguyên.
+5. Xác minh UID, xóa Application tạm và ConfigMap còn lại rồi dọn nhánh thử sau khi kiểm tra HEAD. 14:48:43 UTC không còn hai ConfigMap, 15/15 Application Synced/Healthy. 11 bật auto-sync và selfHeal, 4 thủ công gồm blogapp-dev-config, monitoring, Loki và Tempo. Không thay đổi main.
+
+Tiếp theo 3.1 kiểm kê đường truy cập dashboard, quyền quản lý DNS và phạm vi chứng chỉ trước khi thiết kế Cloudflare Access.
+
+## 12/12/2026 — 2.3 Webhook đạt luồng push hợp lệ, 2.4 quan sát polling
+
+GitHub hooks API của blog-gitops xác nhận push, JSON, HTTPS /api/webhook và bật xác minh SSL. Delivery 208f1a6a-f637-11f1-8853-9309392830e8 cho refs/heads/main SHA a59958a sau merge PR #54 lúc 14:20:04 UTC, HTTP 200 lúc 14:20:06.691 UTC theo delivered_at. Có header X-Hub-Signature-256 và cấu hình secret hai phía. Qua SSM, chỉ kiểm tra điều kiện có giá trị tại webhook.github.secret, không ghi khóa hoặc chữ ký. Ingress Traefik khớp Exact /api/webhook tới argocd-server. HTTPS xác nhận ở đầu vào công khai, không kết luận TLS xuyên suốt. Log argocd-server lúc 14:20:06 UTC nhận push main, yêu cầu refresh platform-root-dev qua webhook. Root tự sync đúng SHA lúc 14:20:11 UTC. Chưa thử chữ ký sai.
+
+argocd-cm có timeout.reconciliation 120s và jitter 60s. Đối chiếu lịch sử delivery GitHub với log argocd-application-controller-0 từ 14:20:12 UTC. Root refresh vì comparison expired rồi hoàn tất reconcile lúc 14:23:05 và 14:26:35 UTC, không có delivery mới trong khoảng này. Đây là bằng chứng refresh định kỳ, chưa chứng minh phát hiện commit mới khi webhook gián đoạn. Không tắt webhook, không tạo commit thử hoặc force refresh. Nếu cần thử đầy đủ, dùng nguồn Git thử riêng không có webhook và tài nguyên vô hại, so SHA trước/sau, kiểm tra log controller và dọn bài thử.
+
+## 12/12/2026 — 2.2d–e Nghiệm thu Alloy sau merge (đạt)
+
+[GitOps #54](https://github.com/Vinh5905/blog-gitops/pull/54) merge 14:20:04 UTC vào main a59958a2812bd288b2c8696db6944a04a24a848d. Qua SSM, kubectl -n argocd get applications.argoproj.io -o json xác nhận platform-root-dev tự sync đúng SHA (initiatedBy.automated=true), Succeeded 14:20:11 UTC. Khoảng cách 7 giây chưa chứng minh có webhook.
+
+15/15 Synced và Healthy. 11 Application bật automated.enabled, selfHeal, tắt prune. Config, Monitoring, Loki và Tempo giữ thủ công. platform-alloy-dev dùng chart 1.16.0, ServerSideApply=true. Lần sync chart gần nhất vẫn là 11/12 02:45:13 UTC, phù hợp với việc chỉ đổi policy. DaemonSet monitoring-alloy 3/3 Ready, cả ba Pod 2/2, không restart mới sau merge.
+
+Qua ClusterIP lấy từ kubectl -n monitoring get svc loki tempo, truy vấn Tempo /api/search trong khoảng 14:20:11–14:22:23 UTC có 25 trace trong mẫu giới hạn 25, gồm Gateway và ba backend. Loki ban đầu có log nền tảng nhưng chưa có dòng blogapp-dev. Đếm log từ lúc sync cho thấy cả năm Pod ứng dụng chưa phát sinh dòng nào. GET /?check=alloy-pr54 qua Service blog-client:8080 trả 200. Log Pod và Loki /loki/api/v1/query_range đều tìm thấy đúng một dòng với marker này trong namespace blogapp-dev. Không force sync. Tiếp theo 2.3 kiểm tra delivery GitHub và endpoint webhook. Chưa thử self-heal bằng drift.
+
+## 12/12/2026 — 2.2 Alloy auto-sync (draft PR, chưa merge)
+
+[GitOps #54](https://github.com/Vinh5905/blog-gitops/pull/54), nhánh feat/alloy-auto-sync, head 7270e1d. PR #53 đóng khi đổi tên nhánh. [CI #54](https://github.com/Vinh5905/blog-gitops/actions/runs/48984267652) đạt trong 52 giây. Chỉ platform-alloy-dev thêm automated.enabled và selfHeal, giữ prune=false và ServerSideApply=true. [Chính sách năm Application](https://github.com/Vinh5905/blog-gitops/blob/7270e1dc47151a7ccaa43395ac29201db8787b10/docs/platform-auto-sync.md) ghi lý do giữ config, monitoring, Loki và Tempo thủ công.
+
+Render chart 1.16.0 trước và sau trùng từng byte. Alloy v1.22.0 validate đạt và từ chối thuộc tính giả. Lint, render, HPA, dashboard và 29 ca alert đạt local. [Helm render gate](https://github.com/Vinh5905/blog-gitops/actions/runs/48983750082) đạt trong 45 giây. HTTPS push bị từ chối do token thiếu workflow, đã dùng SSH đúng tài khoản và giữ nguyên origin.
+
+Chưa thay đổi cluster. Sau merge kiểm tra root theo SHA merge, Alloy theo chart và policy, DaemonSet, log Loki và trace Tempo trước khi nghiệm thu 2.2d.
+
+## 12/12/2026 — 2.1 Đối chiếu chính sách Argo CD
+
+13:49:54 UTC, qua SSM trên control plane dev, đọc kubectl -n argocd get applications.argoproj.io -o json. So sánh spec.syncPolicy.automated, spec.source.targetRevision và status.sync.revision với manifest GitOps 317c20b trong bootstrap/dev, environments/dev và platform/applications/dev. Cả 15 Application Synced/Healthy. Các nguồn main cùng revision 317c20b, các chart khớp version ghim. Không có auto-prune.
+
+| Application | Git hoặc chart | Đồng bộ và selfHeal |
+|---|---|---|
+| platform-root-dev | main | Tự động, có |
+| blogapp-dev | main | Tự động, có |
+| blogapp-dev-config | main | Thủ công, không |
+| platform-namespaces-dev | main | Tự động, có |
+| platform-monitoring-config-dev | main | Tự động, có |
+| platform-certificates-dev | 1.2.16 | Tự động, có |
+| platform-cluster-autoscaler-dev | 9.61.0 | Tự động, có |
+| platform-ingress-dev | 42.4.0 | Tự động, có |
+| platform-metrics-dev | 3.14.0 | Tự động, có |
+| platform-rollouts-dev | 2.43.11 | Tự động, có |
+| platform-storage-dev | 2.68.0 | Tự động, có |
+| platform-alloy-dev | 1.16.0 | Thủ công, không |
+| platform-loki-dev | 21.6.5 | Thủ công, không |
+| platform-monitoring-dev | 94.2.2 | Thủ công, không |
+| platform-tempo-dev | 3.2.1 | Thủ công, không |
+
+blogapp-dev có RespectIgnoreDifferences=true và bỏ qua /spec/replicas của Rollout api-gateway-server cùng /spec/selector/rollouts-pod-template-hash trên Service trong blogapp-dev. Đây là đối chiếu cấu hình, chưa thử drift, webhook hoặc polling. Bước 2.2 rà lý do giữ thủ công cho config, chart và PVC. Giữ promote Green thủ công.
+
 ## 12/12/2026 — 1.10e Tổng kết Backup & DR và điểm tiếp tục
 
 | Phạm vi | Bằng chứng | Giới hạn |

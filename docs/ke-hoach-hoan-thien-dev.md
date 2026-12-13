@@ -13,7 +13,7 @@ Các chương Terraform, Ansible, GitOps và vận hành cung cấp chi tiết k
 | Thứ tự | Chặng | Trạng thái | Điều kiện chuyển bước |
 |---|---|---|---|
 | 1 | Backup & Disaster Recovery | RDS PITR đạt, đã backup thủ công Kubernetes và SOPS. [Phạm vi còn mở](tien-do-dev.md) | Khôi phục trên đích riêng, đối chiếu dữ liệu và ghi RPO/RTO |
-| 2 | GitOps Automation | Một phần Application đã bật auto-sync | Có kết quả webhook, polling, self-heal và quyết định về prune theo Application |
+| 2 | GitOps Automation | 11 tự động, 4 thủ công. [Đã kiểm chứng webhook, self-heal và prune](tien-do-dev.md) | Đã quan sát polling, bỏ qua thử mất webhook theo phạm vi đã thống nhất |
 | 3 | Dashboard Access & Zero Trust | Argo CD và Grafana dùng đường nội bộ | Ba dashboard qua Access, kiểm được cả quyền cho phép lẫn từ chối |
 | 4 | Cloudflare Security | Chưa triển khai theo hồ sơ hiện có | HTTPS, WAF, giới hạn tốc độ, chính sách bot/DDoS và kiểm soát origin có bằng chứng |
 | 5 | Final Acceptance | Đã có các bài thử riêng | Có kịch bản liên hoàn, kết quả phục hồi và hồ sơ demo |
