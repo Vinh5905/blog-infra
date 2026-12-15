@@ -1,6 +1,6 @@
 enableSqsTerminationDraining: true
-awsRegion: ap-southeast-1
-queueURL: https://sqs.ap-southeast-1.amazonaws.com/947856326077/blogapp-dev-worker-termination
+awsRegion: "{{ blogapp_aws_region }}"
+queueURL: "https://sqs.{{ blogapp_aws_region }}.amazonaws.com/{{ blogapp_aws_account_id }}/blogapp-{{ blogapp_environment }}-worker-termination"
 
 serviceAccount:
   create: true
@@ -20,7 +20,7 @@ heartbeatUntil: 600
 
 extraEnv:
   - name: AWS_ROLE_ARN
-    value: arn:aws:iam::947856326077:role/blogapp-dev-node-termination-handler
+    value: "arn:aws:iam::{{ blogapp_aws_account_id }}:role/blogapp-{{ blogapp_environment }}-node-termination-handler"
   - name: AWS_WEB_IDENTITY_TOKEN_FILE
     value: /var/run/secrets/aws/token
   - name: AWS_EC2_METADATA_DISABLED

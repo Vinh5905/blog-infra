@@ -1,0 +1,7 @@
+---
+blogapp_aws_account_id: "925271162060"
+blogapp_aws_region: "ap-southeast-1"
+
+blogapp_environment: "dev"
+blogapp_domain: "dev.blogapp.todicode.tech"
+blogapp_oidc_subdomain: "oidc-v2"

@@ -3,7 +3,7 @@ kubernetes_pod_subnet: "172.20.0.0/16"
 kubernetes_service_subnet: "172.30.0.0/16"
 kubernetes_dns_domain: "cluster.local"
 
-kubernetes_service_account_issuer: "https://oidc.dev.blogapp.todicode.tech"
+kubernetes_service_account_issuer: "https://{{ blogapp_oidc_subdomain }}.{{ blogapp_domain }}"
 
 calico_version: "v3.33.0"
 
@@ -12,8 +12,8 @@ calico_manifest_checksums:
   tigera-operator.yaml: "sha256:aef423b36aef8cf86567f92bbe5eea4b4ca105a6fc7dbf43de599c6fa70388ba"
 
 kubernetes_aws_ccm_version: "v1.36.2"
-kubernetes_aws_ccm_region: "ap-southeast-1"
-kubernetes_aws_ccm_role_arn: "arn:aws:iam::947856326077:role/blogapp-dev-ccm"
+kubernetes_aws_ccm_region: "{{ blogapp_aws_region }}"
+kubernetes_aws_ccm_role_arn: "arn:aws:iam::{{ blogapp_aws_account_id }}:role/blogapp-{{ blogapp_environment }}-ccm"
 
 argocd_chart_version: "10.17.1"
 argocd_app_version: "v3.6.1"

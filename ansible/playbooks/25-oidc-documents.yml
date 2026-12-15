@@ -7,9 +7,9 @@
   vars:
     kubernetes_oidc_local_export_dir: >-
       {{ lookup('ansible.builtin.env', 'HOME') }}/blogapp-ops/oidc-documents/{{ inventory_hostname }}
-    kubernetes_oidc_bucket_name: blogapp-dev-oidc-947856326077-ap-southeast-1
-    kubernetes_oidc_bucket_owner: '947856326077'
-    kubernetes_oidc_publish_region: ap-southeast-1
+    kubernetes_oidc_bucket_name: "blogapp-{{ blogapp_environment }}-oidc-{{ blogapp_aws_account_id }}-{{ blogapp_aws_region }}"
+    kubernetes_oidc_bucket_owner: "{{ blogapp_aws_account_id }}"
+    kubernetes_oidc_publish_region: "{{ blogapp_aws_region }}"
 
   tasks:
     - name: Read ServiceAccount issuer discovery document
