@@ -1,5 +1,5 @@
 locals {
-  oidc_domain_name = "oidc.${var.app_domain_name}"
+  oidc_domain_name = "${var.oidc_subdomain}.${var.app_domain_name}"
   oidc_issuer_url  = "https://${local.oidc_domain_name}"
 
   oidc_bucket_name = "blogapp-dev-oidc-${var.aws_account_id}-${var.aws_region}"
