@@ -47,7 +47,12 @@
               - --kube-version
               - "{{ kubernetes_version }}"
               - -f
-              - "{{ playbook_dir }}/../files/aws-node-termination-handler-values.yml"
+              - "-"
+            stdin: >-
+              {{ lookup(
+                'ansible.builtin.template',
+                playbook_dir ~ '/../templates/aws-node-termination-handler-values.yml.j2'
+              ) }}
           register: nth_render
           changed_when: false
 
