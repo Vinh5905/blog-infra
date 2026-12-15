@@ -46,3 +46,18 @@ variable "db_instance_class" {
   description = "RDS instance class for BlogApp dev"
   type        = string
 }
+
+variable "oidc_subdomain" {
+  description = "DNS label used for the Kubernetes OIDC issuer"
+  type        = string
+  default     = "oidc"
+
+  validation {
+    condition = can(regex(
+      "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+      var.oidc_subdomain
+    ))
+
+    error_message = "OIDC subdomain must be a valid lowercase DNS label."
+  }
+}
