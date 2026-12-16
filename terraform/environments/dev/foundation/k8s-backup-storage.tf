@@ -31,7 +31,8 @@ module "k8s_backup_bucket" {
     }
   }
 
-  # Keep all completed versions until the restore drill is accepted.
+  # Retain scheduled backups for seven days.
+  # Preserve existing manual DR backups and SOPS key backups.
   lifecycle_rule = [
     {
       id      = "abort-incomplete-backup-uploads"
@@ -42,6 +43,34 @@ module "k8s_backup_bucket" {
       }
 
       abort_incomplete_multipart_upload_days = 1
+    },
+    {
+      id      = "expire-scheduled-k8s-backups"
+      enabled = true
+
+      filter = {
+        prefix = "scheduled/"
+      }
+
+      expiration = {
+        days = 7
+      }
+
+      noncurrent_version_expiration = {
+        noncurrent_days = 3
+      }
+    },
+    {
+      id      = "cleanup-scheduled-backup-delete-markers"
+      enabled = true
+
+      filter = {
+        prefix = "scheduled/"
+      }
+
+      expiration = {
+        expired_object_delete_marker = true
+      }
     }
   ]
 
