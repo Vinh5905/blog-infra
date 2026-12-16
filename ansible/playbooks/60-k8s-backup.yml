@@ -1,0 +1,106 @@
+---
+- name: Configure scheduled Kubernetes backups on the dev control plane
+  hosts: role_control_plane
+  become: true
+  gather_facts: false
+
+  vars:
+    backup_dir: /opt/blogapp/k8s-backup
+    backup_unit: blogapp-k8s-backup
+
+  tasks:
+    - name: Require one BlogApp dev control plane
+      ansible.builtin.assert:
+        that:
+          - groups.get('role_control_plane', []) | length == 1
+          - ec2_tags.Project == 'blogapp'
+          - ec2_tags.Environment == 'dev'
+          - ec2_tags.Cluster == 'blogapp-dev'
+          - ec2_tags.Role == 'control-plane'
+
+    - name: Confirm the connected EC2 instance matches the inventory
+      ansible.builtin.command: /usr/bin/cat /var/lib/cloud/data/instance-id
+      register: backup_instance
+      changed_when: false
+      check_mode: false
+      failed_when: backup_instance.stdout | trim != inventory_hostname
+
+    - name: Ensure backup dependencies are installed
+      ansible.builtin.apt:
+        name: [python3-boto3, gnupg, tar, util-linux]
+        state: present
+        install_recommends: false
+
+    - name: Create a root-only directory for backup tools
+      ansible.builtin.file:
+        path: "{{ backup_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Install the script and public recipients only
+      ansible.builtin.copy:
+        src: "../files/k8s-backup/{{ item }}"
+        dest: "{{ backup_dir }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - backup.py
+        - etcd.pub
+        - recovery.pub
+
+    - name: Validate runtime, keys and etcd without uploading a snapshot
+      ansible.builtin.command: "/usr/bin/python3 -B {{ backup_dir }}/backup.py"
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Install systemd service and timer
+      ansible.builtin.copy:
+        src: "../files/k8s-backup/{{ backup_unit }}.{{ item }}"
+        dest: "/etc/systemd/system/{{ backup_unit }}.{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [service, timer]
+      notify: Reload systemd units
+
+    - name: Verify both unit definitions before loading them
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/systemd-analyze
+          - verify
+          - "/etc/systemd/system/{{ backup_unit }}.service"
+          - "/etc/systemd/system/{{ backup_unit }}.timer"
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Load updated definitions before enabling the timer
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start the timer only
+      ansible.builtin.systemd_service:
+        name: "{{ backup_unit }}.timer"
+        enabled: true
+        state: started
+      when: not ansible_check_mode
+
+    - name: Verify timer state and next scheduled backup
+      ansible.builtin.command: >-
+        /usr/bin/systemctl show {{ backup_unit }}.timer
+        -p ActiveState -p UnitFileState -p NextElapseUSecRealtime -p Triggers
+      register: backup_timer
+      changed_when: false
+      failed_when: >-
+        backup_timer.rc != 0 or
+        'ActiveState=active' not in backup_timer.stdout_lines or
+        'UnitFileState=enabled' not in backup_timer.stdout_lines or
+        ('Triggers=' ~ backup_unit ~ '.service') not in backup_timer.stdout_lines or
+        not (backup_timer.stdout is search('NextElapseUSecRealtime=.+'))
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Reload systemd units
+      ansible.builtin.systemd_service:
+        daemon_reload: true

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run BlogApp dev backup every six hours UTC
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00 UTC
+Persistent=true
+AccuracySec=1min
+Unit=blogapp-k8s-backup.service
+
+[Install]
+WantedBy=timers.target
