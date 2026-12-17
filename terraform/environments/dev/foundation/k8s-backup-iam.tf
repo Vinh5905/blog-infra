@@ -15,6 +15,7 @@ data "aws_iam_policy_document" "control_plane_backup_upload" {
       "${module.k8s_backup_bucket.s3_bucket_arn}/scheduled/etcd/${local.k8s_backup_id_pattern}/etcd.db.gpg.sha256",
       "${module.k8s_backup_bucket.s3_bucket_arn}/scheduled/recovery/${local.k8s_backup_id_pattern}/recovery-keys.tar.gz.gpg",
       "${module.k8s_backup_bucket.s3_bucket_arn}/scheduled/recovery/${local.k8s_backup_id_pattern}/recovery-keys.tar.gz.gpg.sha256",
+      "${module.k8s_backup_bucket.s3_bucket_arn}/scheduled/markers/${local.k8s_backup_id_pattern}/_SUCCESS",
     ]
   }
 }
