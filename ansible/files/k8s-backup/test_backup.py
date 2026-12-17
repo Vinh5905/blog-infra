@@ -52,6 +52,47 @@ class BackupTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "upload failed"):
             backup.upload(client, "20261216T120000Z", "etcd", Path(__file__))
 
+    def test_marker_last(self):
+        client = Mock()
+        stamp = "20261216T120000Z"
+        path = Path(__file__)
+
+        backup.upload_bundle(client, stamp, path, path)
+
+        calls = client.put_object.call_args_list
+
+        self.assertEqual(len(calls), 5)
+        self.assertEqual(
+            calls[-1].kwargs["Key"],
+            f"scheduled/markers/{stamp}/_SUCCESS",
+        )
+
+    def test_bundle_failure(self):
+        for n in range(1, 6):
+            with self.subTest(failed_call=n):
+                client = Mock()
+                client.put_object.side_effect = (
+                    [None] * (n - 1)
+                    + [RuntimeError("failed")]
+                )
+
+                path = Path(__file__)
+
+                with self.assertRaisesRegex(RuntimeError, "failed"):
+                    backup.upload_bundle(
+                        client,
+                        "20261216T120000Z",
+                        path,
+                        path,
+                    )
+
+                self.assertEqual(client.put_object.call_count, n)
+
+                if n < 5:
+                    for call in client.put_object.call_args_list:
+                        self.assertFalse(
+                            call.kwargs["Key"].endswith("/_SUCCESS")
+                        )
 
 if __name__ == "__main__":
     unittest.main()

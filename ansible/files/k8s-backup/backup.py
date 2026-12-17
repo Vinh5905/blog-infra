@@ -56,6 +56,21 @@ def upload(client, stamp, group, path):
                               ChecksumSHA256=base64.b64encode(sha).decode(),
                               ServerSideEncryption="AES256")
 
+def upload_bundle(client, stamp, encrypted, recovery):
+    upload(client, stamp, "etcd", encrypted)
+    upload(client, stamp, "recovery", recovery)
+
+    body = (stamp + "\n").encode()
+    client.put_object(
+        Bucket=BUCKET,
+        ExpectedBucketOwner=ACCOUNT,
+        Key=f"scheduled/markers/{stamp}/_SUCCESS",
+        Body=body,
+        ChecksumSHA256=base64.b64encode(
+            hashlib.sha256(body).digest()
+        ).decode(),
+        ServerSideEncryption="AES256",
+    )
 
 def backup(session, tmp, write):
     validate_identity(session.client("sts").get_caller_identity()["Arn"])
@@ -117,9 +132,8 @@ def backup(session, tmp, write):
         "-o", str(recovery), "-e", str(archive))
     archive.unlink()
     client = session.client("s3")
-    upload(client, stamp, "etcd", encrypted)
-    upload(client, stamp, "recovery", recovery)
-    print("PASS uploaded four objects BACKUP_ID=" + stamp)
+    upload_bundle(client, stamp, encrypted, recovery)
+    print("PASS uploaded four artifacts and success marker BACKUP_ID=" + stamp)
 
 
 def main():
