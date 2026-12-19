@@ -1,5 +1,7 @@
 # GitOps — Từ cluster dev đến BlogApp được phát hành và quan sát được
 
+**19/12/2026** · [Webhook qua Tunnel](https://github.com/Vinh5905/blog-gitops/blob/main/docs/github-webhook-dev.md) đã refresh main. [Năm app thủ công](https://github.com/Vinh5905/blog-gitops/blob/main/docs/platform-auto-sync.md) cần review diff trước sync. Xem [phiếu bàn giao](final-acceptance-dev.md) để phân biệt source SHA, image digest và revision GitOps.
+
 Argo CD được bootstrap qua playbook 50. Đến 12/12/2026, config và app đã sync, ba Flyway Job chạy PreSync, năm workload dùng image theo digest. Đã kiểm [Analysis](https://github.com/Vinh5905/blog-gitops/blob/main/docs/bluegreen-analysis.md), [HPA](https://github.com/Vinh5905/blog-gitops/blob/main/docs/gateway-hpa-bluegreen.md) và [Autoscaler](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cluster-autoscaler.md). Ví dụ trong chương ghi lại thứ tự bootstrap. Xem [tiến độ](tien-do-dev.md) trước khi thay đổi cluster.
 
 ## 1. Phải làm thêm gì ngoài infrastructure repo?

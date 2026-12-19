@@ -1,28 +1,18 @@
 # Kế hoạch tiếp tục và nghiệm thu môi trường dev
 
-**16/12/2026 · [EBS Grafana 1b → 1a](runbooks/06-ebs-grafana-cross-az.md).** Đạt checksum, SQLite và cleanup. Chưa thử cutover.
+## Kế hoạch chính thức · 19/12/2026
 
-**16/12/2026 · [DR control plane Level 2](runbooks/07-control-plane-dr.md).** Đã thay máy trên dev, kiểm tra hai marker, 59/59 Pod Ready, smoke HTTPS và hai Terraform plan sạch. Cloudflared còn Missing từ trước. Đã kiểm chứng backup mới `20261216T034856Z` và xóa bộ rollback EC2/EBS/snapshot. Tiếp theo tự động hóa lịch và đo RPO/RTO.
-
-**16/12/2026.** [PITR và phục hồi chọn lọc](runbooks/05-rds-pitr-selective-recovery.md) đạt trên dev mới.
-
-Cập nhật ưu tiên ngày 12/12/2026; phần baseline 18/11 được giữ làm lịch sử. Đây là lộ trình điều phối các bước còn lại cho `blogapp-dev`, kết hợp kế hoạch gốc D0–D12 với Checkov, webhook/auto-sync Argo CD và Alloy dùng chung cho log/trace.
-
-Các chương Terraform, Ansible, GitOps và vận hành cung cấp chi tiết kỹ thuật. File này xác định thứ tự hướng dẫn tiếp theo. [GitOps](03-gitops-dev.md), [nghiệm thu và vận hành](04-nghiem-thu-va-van-hanh.md), [bổ sung Checkov/webhook/Alloy](https://github.com/Vinh5905/blog-gitops/blob/main/docs/ke-hoach-dev-checkov-argocd-webhook.md).
-
-## Kế hoạch chính thức còn lại của dev · 12/12/2026
-
-[HPA Gateway](https://github.com/Vinh5905/blog-gitops/blob/main/docs/gateway-hpa-bluegreen.md) và [Cluster Autoscaler](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cluster-autoscaler.md) đã có kết quả riêng. PR #15 và #16 đã đưa discovery và IAM vào Terraform. Không cần cài lại controller theo các mục lịch sử.
+Đang ở [bước 11 — Final Acceptance](final-acceptance-dev.md). Dùng [hồ sơ theo ngày](tien-do-dev.md) để tách kết quả đã đo khỏi mục tiêu ban đầu.
 
 **Để chốt dev, cần nghiệm thu cả năm chặng dưới đây.** Chặng 2–4 thuộc phạm vi chính thức. Bảng A–J và các nhật ký phía sau giữ lại lịch sử triển khai. Khi thứ tự khác nhau, dùng bảng này và [checklist vận hành](04-nghiem-thu-va-van-hanh.md).
 
 | Thứ tự | Chặng | Trạng thái | Điều kiện chuyển bước |
 |---|---|---|---|
-| 1 | Backup & Disaster Recovery | RDS PITR đạt, đã backup thủ công Kubernetes và SOPS. [Phạm vi còn mở](tien-do-dev.md) | Khôi phục trên đích riêng, đối chiếu dữ liệu và ghi RPO/RTO |
-| 2 | GitOps Automation | 11 tự động, 4 thủ công. [Đã kiểm chứng webhook, self-heal và prune](tien-do-dev.md) | Đã quan sát polling, bỏ qua thử mất webhook theo phạm vi đã thống nhất |
-| 3 | Dashboard Access & Zero Trust | Argo CD và Grafana dùng đường nội bộ | Ba dashboard qua Access, kiểm được cả quyền cho phép lẫn từ chối |
-| 4 | Cloudflare Security | [Nghiệm thu dev ngày 19/12/2026](cloudflare-security-dev.md) | HTTPS, WAF, giới hạn tốc độ, chính sách bot/DDoS và kiểm soát origin có bằng chứng |
-| 5 | Final Acceptance | Đã có các bài thử riêng | Có kịch bản liên hoàn, kết quả phục hồi và hồ sơ demo |
+| 1 | Backup & Disaster Recovery | [RDS, EBS, control plane và backup định kỳ](runbooks/README.md) đã có bài thử | Tổng hợp RPO/RTO theo từng sự cố |
+| 2 | GitOps Automation | 11 tự động, 5 thủ công. [Webhook main](https://github.com/Vinh5905/blog-gitops/blob/main/docs/github-webhook-dev.md) đã nhận | Đối chiếu SHA, sync và rollout trong bài release |
+| 3 | Dashboard Access & Zero Trust | [Ba dashboard qua Tunnel](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cloudflare-tunnel-dev.md) | Lưu minh chứng allow/deny và ghi rõ phạm vi thử thu hồi phiên |
+| 4 | Cloudflare Security | [Đã nghiệm thu trên dev](cloudflare-security-dev.md) | Giữ giới hạn mTLS và phạm vi rule trong báo cáo |
+| 5 | Final Acceptance | Đã đo trạng thái ban đầu | Đo liên hoàn, tập hợp số liệu và diễn tập |
 
 ### 1. Backup & Disaster Recovery
 
@@ -37,19 +27,19 @@ Kiểm lại cửa sổ PITR và chi phí trước khi tạo đích tạm. Phụ
 
 ### 3. Dashboard Access & Zero Trust
 
-**Đường quản trị dự kiến:** người vận hành → Cloudflare Access → xác thực danh tính và MFA → Tunnel → cloudflared trong cluster → Service nội bộ. Giữ SSM và port-forward làm đường dự phòng. Trước khi tạo DNS, xác nhận quyền quản lý zone, chứng chỉ phủ từng hostname nhiều cấp, gói dịch vụ và chi phí.
+Người vận hành → Cloudflare Access → Google và MFA → Tunnel → cloudflared → Service nội bộ. SSM là đường dự phòng. Giữ Prometheus và Alertmanager nội bộ.
 
-| Hostname dự kiến, chưa công bố | Công việc | Tiêu chí đạt |
-|---|---|---|
-| `argocd.dev.todicode.tech` | Nối Service hiện có, giữ RBAC Argo CD | Đúng nhóm xem được Application, tài khoản chỉ xem không được sync |
-| `grafana.dev.todicode.tech` | Nối Grafana nội bộ và kiểm tra quyền Viewer | Xem được Overview, HPA và dữ liệu theo quyền đã cấp |
-| `rollouts.dev.todicode.tech` | Kiểm kê dashboard riêng với controller, triển khai nếu thiếu, giới hạn quyền ServiceAccount | Xem được revision và AnalysisRun, người chỉ xem không được promote hay abort |
+| Dashboard | Kiểm tra |
+|---|---|
+| [Argo CD](https://argocd-dev.todicode.tech) | Quyền ứng dụng sau Access, SHA và sync policy |
+| [Grafana](https://grafana-dev.todicode.tech) | Dashboard, dữ liệu và quyền Grafana |
+| [Rollouts](https://rollouts-dev.todicode.tech/rollouts/) | [Giới hạn thao tác](https://github.com/Vinh5905/blog-gitops/blob/main/docs/rollouts-dashboard-dev.md) trong blogapp-dev, NetworkPolicy và AnalysisRun |
 
-**GitOps** quản lý deployment, service và cấu hình không nhạy cảm. **Infra** ghi chủ sở hữu DNS, Tunnel và Access, chính sách đăng nhập Google hoặc IdP được chọn và MFA. Không commit token, cookie hay khóa. Giữ Prometheus và Alertmanager nội bộ. Kiểm tra phiên chưa đăng nhập, danh tính ngoài nhóm, tài khoản đúng quyền và phiên đã thu hồi. Nếu có đường truy cập bỏ qua Access, ngừng công bố route đó và dùng SSM.
+Mỗi ứng dụng có audience riêng. Kiểm tra phiên chưa đăng nhập, email ngoài nhóm và người được phép. Không ghi cookie, token hay mã MFA vào hồ sơ.
 
 ### 4. Cloudflare Security
 
-Ứng dụng công khai dùng `blogapp-dev.todicode.tech`. Argo CD dùng polling. Ingress webhook cũ đã gỡ theo PR #31.
+Ứng dụng công khai dùng `blogapp-dev.todicode.tech`. Argo CD nhận webhook qua Tunnel và giữ polling dự phòng. Ingress webhook cũ đã gỡ theo PR #31.
 
 1. Ghi cấu hình DNS, TLS và origin trước đổi. Xác nhận HTTPS đến origin, chứng chỉ, health check và cách hoàn nguyên trước khi bật proxy.
 2. Chọn WAF, giới hạn tốc độ đăng nhập/API, chính sách bot và mức bảo vệ DDoS theo gói thực tế. Ghi phạm vi, ngưỡng dựa trên baseline, hành động, sự kiện quan sát và chi phí. Turnstile chỉ là lựa chọn bổ sung nếu cần thay đổi giao diện.

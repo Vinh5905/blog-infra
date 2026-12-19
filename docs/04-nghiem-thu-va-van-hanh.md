@@ -1,6 +1,6 @@
 # Nghiệm thu dev, xử lý lỗi và vận hành
 
-Đối chiếu [tiến độ ngày 12/12/2026](tien-do-dev.md) với checklist cuối chương. Ô trống nghĩa là chưa đủ bằng chứng cho toàn bộ điều kiện ghi trên dòng đó.
+Dùng [phiếu bước 11](final-acceptance-dev.md) và [tiến độ](tien-do-dev.md) để đối chiếu checklist cuối chương. Ô trống nghĩa là chưa đủ bằng chứng cho toàn bộ điều kiện ghi trên dòng đó.
 
 Giữ riêng bằng chứng triển khai, kết quả thử trên dev và các bài diễn tập còn mở.
 
@@ -42,7 +42,7 @@ Node Ready chứng minh node agent/network ở mức cơ bản. Pod Ready chứn
 Kiểm TLS và frontend từ máy ngoài VPC:
 
 ```bash
-curl --fail --silent --show-error --head 'https://<dev-hostname>/'
+curl --fail --silent --show-error --head 'https://blogapp-dev.todicode.tech/'
 ```
 
 Không thêm `-k`; lỗi CA/hostname phải được xử lý đúng certificate/DNS. Trình duyệt mở hostname thật, dùng DevTools kiểm request `/api` cùng origin, không có localhost/8081/8082/8083 trong URL public. Test signup/login bằng browser để phát hiện CORS/forwarded header/same-origin issue mà curl có thể không tái hiện.
@@ -52,7 +52,7 @@ Không thêm `-k`; lỗi CA/hostname phải được xử lý đúng certificate
 Chạy từ **source repo**, không phải infra repo:
 
 ```bash
-BLOG_URL='https://<dev-hostname>' sh scripts/smoke-test.sh
+BLOG_URL='https://blogapp-dev.todicode.tech' sh scripts/smoke-test.sh
 ```
 
 Script thực tế đã đọc: kiểm frontend, tạo hai user giả, login, tạo/đọc post/comment, malformed JWT phải 401, user khác xóa phải 403, cuối cùng xóa post/comment test. **Script không xóa hai tài khoản đăng ký**, nên dùng synthetic dev data và có quy trình dọn user riêng. Không chạy lên dữ liệu thật khi chưa có policy test phù hợp.

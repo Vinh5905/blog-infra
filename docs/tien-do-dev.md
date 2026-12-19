@@ -1,5 +1,11 @@
 # Tiến độ dev và điểm tiếp tục
 
+## 19/12/2026 · Chuyển sang Final Acceptance
+
+Đã có [backup định kỳ và giám sát](runbooks/08-backup-monitoring.md), [Tunnel và Access](https://github.com/Vinh5905/blog-gitops/blob/main/docs/cloudflare-tunnel-dev.md), [bảo vệ web](cloudflare-security-dev.md) và [GitHub Webhook](https://github.com/Vinh5905/blog-gitops/blob/main/docs/github-webhook-dev.md). PR GitOps #83 đã kích hoạt refresh trên `main`. Argo CD ghi nhận revision `ee24e97`. Xem [phiếu đo](final-acceptance-dev.md) cho các việc còn mở và [lịch sử nguồn](dev-power-state.md) khi bật lại dev.
+
+## Các lần nghiệm thu trước
+
 **16/12/2026 · [EBS Grafana 1b → 1a](runbooks/06-ebs-grafana-cross-az.md).** Đạt checksum, SQLite và cleanup. Chưa thử cutover.
 
 **16/12/2026 · [DR control plane Level 2](runbooks/07-control-plane-dr.md).** Đã thay máy trên dev, kiểm tra hai marker, 59/59 Pod Ready, smoke HTTPS và hai Terraform plan sạch. Cloudflared còn Missing từ trước. Đã kiểm chứng backup mới `20261216T034856Z` và xóa bộ rollback EC2/EBS/snapshot. Tiếp theo tự động hóa lịch và đo RPO/RTO.

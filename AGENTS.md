@@ -1,5 +1,9 @@
 # AGENTS.md — blog-infra
 
+**Mốc đối chiếu 19/12/2026** · Source `1d2a953`, GitOps `ee24e97`, infra `de1460f`. Kiểm lại HEAD, môi trường và quyền trước thao tác. Giữ nguyên thay đổi chưa bàn giao. Dùng nhánh theo mục đích như `docs/...`, `feat/...`, `fix/...` hoặc `test/...`. Không đưa bí mật vào log, tài liệu hay ảnh demo.
+
+[Chi phí](docs/cost-dev.md) · [RPO và RTO](docs/recovery-objectives.md) · [Mô hình đe dọa](docs/security-architecture.md) · [Giới hạn dev](docs/production-readiness.md) · [Demo 15 phút](docs/demo-dev.md)
+
 Điểm bắt đầu cho teammate và coding agent tiếp quản hạ tầng dev BlogApp. Dùng lệnh từ repo root trừ khi hướng dẫn chỉ rõ automation host hoặc control plane.
 
 ## Trước khi thao tác
@@ -62,7 +66,6 @@ Với thay đổi live được giao, dùng đúng root, backend, biến và pla
 
 ## Thứ tự bàn giao
 
-1. **DR.** Kiểm cửa sổ RDS thực tế. Thử restore đích mới, so dữ liệu và lịch sử Flyway, đo RPO/RTO. Thử riêng etcd, PKI, cấu hình mã hóa, state và khả năng giải mã SOPS. Ghi kế hoạch chi phí và dọn tài nguyên thử. Chưa có kết quả restore được nghiệm thu.
-2. **GitOps.** Phối hợp kiểm delivery, polling và self-heal. Giữ route webhook chính xác /api/webhook độc lập với xác thực UI.
-3. **Dashboard và Cloudflare.** Access/Tunnel, MFA, quyền tối thiểu cho ba dashboard, giữ SSM dự phòng. Kiểm WAF, rate limit, bot, TLS và origin của ứng dụng. Đây là kế hoạch.
-4. **Demo.** Ghi bằng chứng từng lần chạy, SHA, giờ UTC, số đo, kết quả, giới hạn và rollback trong docs. Cập nhật tiến độ và lịch sử nguồn nếu có thay đổi trạng thái thật.
+1. Đọc [runbook](docs/runbooks/README.md) cho các bài RDS PITR, EBS, control plane và backup đã ghi nhận. Kiểm mốc đo còn thiếu trước khi báo RTO hay RPO.
+2. Đối chiếu [Cloudflare](docs/cloudflare-security-dev.md). Web dùng `blogapp-dev.todicode.tech`. Dashboard dùng Access và Tunnel. Giữ webhook đúng `/api/webhook`, xác thực HMAC, tránh khôi phục Ingress cũ.
+3. Theo [Final Acceptance](docs/final-acceptance-dev.md). Cập nhật tiến độ, kỳ chi phí, bằng chứng và giới hạn. Bài demo dùng bằng chứng DR đã lưu. Giữ lại dữ liệu lịch sử khi bổ sung lần chạy mới.
