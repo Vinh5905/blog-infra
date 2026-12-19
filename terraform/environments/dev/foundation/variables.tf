@@ -67,3 +67,9 @@ variable "app_additional_certificate_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "app_default_certificate_arn" {
+  description = "Optional ACM certificate ARN for the ALB HTTPS default certificate"
+  type        = string
+  default     = null
+}
