@@ -85,7 +85,7 @@ k -n blogapp-dev get rollouts.argoproj.io,hpa
 Smoke từ Git Bash ở repo ứng dụng. Lệnh tạo dữ liệu thử trên dev.
 
 ```bash
-BLOG_URL=https://dev.blogapp.todicode.tech bash scripts/smoke-test.sh
+BLOG_URL=https://blogapp-dev.todicode.tech bash scripts/smoke-test.sh
 ```
 
 ## Đồng bộ Terraform sau cutover
