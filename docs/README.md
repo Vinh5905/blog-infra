@@ -1,5 +1,17 @@
 # BlogApp — Lộ trình dựng infrastructure và GitOps cho môi trường dev
 
+[Chi phí](cost-dev.md) · [RPO và RTO](recovery-objectives.md) · [Mô hình đe dọa](security-architecture.md) · [Giới hạn dev](production-readiness.md) · [Demo 15 phút](demo-dev.md)
+
+## Đọc trước khi vận hành · 19/12/2026
+
+- Bắt đầu từ [tiến độ](tien-do-dev.md), [kế hoạch](ke-hoach-hoan-thien-dev.md) và [phiếu Final Acceptance](final-acceptance-dev.md).
+- Bật/tắt hoặc phục hồi máy theo [nhật ký nguồn](dev-power-state.md) và [runbook](runbooks/README.md). Xác minh ID từ AWS và Terraform sau DR.
+- Kiểm tra [GitOps](03-gitops-dev.md), [bảo vệ origin](cloudflare-security-dev.md) và [nghiệm thu](04-nghiem-thu-va-van-hanh.md).
+
+## Lộ trình và audit ban đầu
+
+Các mục theo ngày phía dưới giữ nguyên bối cảnh thiết kế. Các hostname, tài khoản và mục tiêu trong audit cũ không dùng làm tham số chạy lệnh.
+
 **16/12/2026 · Sau [DR](runbooks/07-control-plane-dr.md)** dùng output `control_plane_instance_id` của cluster. Đã xóa máy rollback, EBS và snapshot pre-DR sau khi kiểm chứng backup `20261216T034856Z`. Không bật theo danh sách ID lịch sử.
 
 > Nhập vào repo `blog-infra` ngày **02/11/2026**. Tên `blogapp-infra` và đường dẫn checkout trong tài liệu gốc là tên/vị trí dự kiến cũ; khi thực hành, dùng repo `blog-infra` hiện tại. Xem [README của repo](../README.md) để biết trạng thái nhập tài liệu và tóm tắt quy trình. Các ghi nhận bên dưới giữ ngữ cảnh lịch sử khi biên soạn.

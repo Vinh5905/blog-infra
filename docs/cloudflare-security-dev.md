@@ -8,7 +8,7 @@ Trình duyệt → blogapp-dev.todicode.tech → Cloudflare proxy → ALB HTTPS 
 
 - Infra #28–30 áp dụng allowlist rồi gỡ truy cập công khai và đổi chứng chỉ mặc định. So khớp với https://www.cloudflare.com/ips-v4 cho kết quả 15 CIDR trên mỗi cổng TCP 80 và 443, không có IPv6 inbound. Kết nối trực tiếp ALB với SNI ứng dụng từ máy ngoài bị timeout sau 4 giây. Cả ba target healthy. Terraform plan foundation và cluster đều trả 0 với detailed-exitcode.
 - Đã xóa riêng CNAME DNS only dev.blogapp.todicode.tech. Truy vấn CNAME tới moura.ns.cloudflare.com chỉ còn SOA. Giữ ACM cũ chưa gắn, bản ghi xác thực, OIDC và ba dashboard. Allowlist xác nhận mạng nguồn Cloudflare. Chưa xác thực riêng zone bằng mTLS.
-- Infra #31 (9abfb58) tắt Ingress webhook cũ. So sánh Helm 10.17.1 chỉ mất Ingress argocd-server. Đã gỡ đúng tài nguyên live, chưa nâng cấp release Helm. Dùng values mới khi bootstrap lại. Argo CD dùng polling. Không có bằng chứng delivery GitHub mới. Chỉ mở lại webhook sau khi cấu hình bí mật dùng chung và xác minh chữ ký.
+- Infra #31 (9abfb58) tắt Ingress webhook cũ. So sánh Helm 10.17.1 chỉ mất Ingress argocd-server. Đã gỡ đúng tài nguyên live, chưa nâng cấp release Helm. Dùng values mới khi bootstrap lại. Ngày 19/12, [GitOps #83](https://github.com/Vinh5905/blog-gitops/blob/main/docs/github-webhook-dev.md) xác nhận route mới qua Tunnel nhận push main và refresh sau khoảng 3 giây. Giữ polling dự phòng. Chưa đọc được mã HTTP của delivery thật từ GitHub.
 
 ## Bằng chứng tại edge
 

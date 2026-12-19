@@ -1,5 +1,15 @@
 # Trạng thái bật/tắt dev
 
+## 19/12/2026 · Tắt rồi bật lại dev
+
+Đã lưu capacity, cordon và drain ba worker, giữ EBS CSI cho đến khi năm volume available và không còn VolumeAttachment. Hai ASG về min/desired 0, ba worker terminated, RDS và hai máy control plane, automation stopped. PVC được giữ. Chi phí lưu trữ và một số dịch vụ mạng vẫn tiếp tục.
+
+Khi bật lại, khôi phục desired 2 ở 1a và 1 ở 1b theo snapshot trước khi tắt. Ba workflow bootstrap thành công. Alloy từng Pending vì thiếu memory requests trên 1b. Sau khi kiểm replica và PDB, đã dùng eviction cho từng replica trùng node của EBS CSI, Traefik và Argo Rollouts. Kết quả 67/67 Pod Ready, 5 volume attached. Tại [mốc 11.1](final-acceptance-dev.md) còn hai worker và 60 Pod Ready. Không áp cố định số Pod này cho lần sau.
+
+Trước lần tắt tiếp theo, kiểm tra [bảo trì và cảnh báo backup](runbooks/08-backup-monitoring.md), Job, thao tác Argo CD và ánh xạ PVC/PV. Đọc lại trạng thái RDS thực tế thay vì dùng thời điểm tự bật của lần dừng cũ.
+
+## Nhật ký cũ
+
 **16/12/2026 · Sau [DR](runbooks/07-control-plane-dr.md)** dùng output `control_plane_instance_id` của cluster. Đã xóa máy rollback, EBS và snapshot pre-DR sau khi kiểm chứng backup `20261216T034856Z`. Không bật theo danh sách ID lịch sử.
 
 **Mốc kiểm tra cuối ngày 12/12/2026 sau GitOps #51.** Tại lần kiểm tra, dev đang chạy. [Scale-in tự động](worker-pools-per-az.md) thu hồi worker thử ở 1b, còn hai worker Ready và một control plane. ASG mỗi bên desired 1. Đây là lần khác với thao tác thủ công ghi bên dưới. Không suy ra trạng thái nguồn hoặc chi phí hiện tại từ nhật ký. Tra lại AWS trước khi bật/tắt.
