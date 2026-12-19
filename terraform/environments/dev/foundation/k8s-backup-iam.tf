@@ -4,16 +4,18 @@ locals {
 }
 
 data "aws_iam_policy_document" "control_plane_backup_upload" {
+  # Scheduled backups managed by S3 Lifecycle.
   statement {
-    sid     = "UploadKubernetesBackupArtifacts"
+    sid     = "UploadScheduledKubernetesBackupArtifacts"
     effect  = "Allow"
     actions = ["s3:PutObject"]
 
     resources = [
-      "${module.k8s_backup_bucket.s3_bucket_arn}/etcd/${local.k8s_backup_id_pattern}/etcd.db.gpg",
-      "${module.k8s_backup_bucket.s3_bucket_arn}/etcd/${local.k8s_backup_id_pattern}/etcd.db.gpg.sha256",
-      "${module.k8s_backup_bucket.s3_bucket_arn}/recovery/${local.k8s_backup_id_pattern}/recovery-keys.tar.gz.gpg",
-      "${module.k8s_backup_bucket.s3_bucket_arn}/recovery/${local.k8s_backup_id_pattern}/recovery-keys.tar.gz.gpg.sha256",
+      "${module.k8s_backup_bucket.s3_bucket_arn}/scheduled/etcd/${local.k8s_backup_id_pattern}/etcd.db.gpg",
+      "${module.k8s_backup_bucket.s3_bucket_arn}/scheduled/etcd/${local.k8s_backup_id_pattern}/etcd.db.gpg.sha256",
+      "${module.k8s_backup_bucket.s3_bucket_arn}/scheduled/recovery/${local.k8s_backup_id_pattern}/recovery-keys.tar.gz.gpg",
+      "${module.k8s_backup_bucket.s3_bucket_arn}/scheduled/recovery/${local.k8s_backup_id_pattern}/recovery-keys.tar.gz.gpg.sha256",
+      "${module.k8s_backup_bucket.s3_bucket_arn}/scheduled/markers/${local.k8s_backup_id_pattern}/_SUCCESS",
     ]
   }
 }

@@ -61,3 +61,9 @@ variable "oidc_subdomain" {
     error_message = "OIDC subdomain must be a valid lowercase DNS label."
   }
 }
+
+variable "app_additional_certificate_arns" {
+  description = "Additional ACM certificates for the application HTTPS listener using SNI"
+  type        = list(string)
+  default     = []
+}
