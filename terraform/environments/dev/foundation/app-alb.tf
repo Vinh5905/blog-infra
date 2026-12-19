@@ -43,9 +43,12 @@ module "edge" {
     }
 
     https = {
-      port                        = 443
-      protocol                    = "HTTPS"
-      certificate_arn             = aws_acm_certificate_validation.app.certificate_arn
+      port     = 443
+      protocol = "HTTPS"
+      certificate_arn = coalesce(
+        var.app_default_certificate_arn,
+        aws_acm_certificate_validation.app.certificate_arn
+      )
       additional_certificate_arns = var.app_additional_certificate_arns
       ssl_policy                  = "ELBSecurityPolicy-TLS13-1-2-2021-06"
 
