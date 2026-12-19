@@ -1,5 +1,13 @@
 # Tiến độ dev và điểm tiếp tục
 
+**16/12/2026 · [EBS Grafana 1b → 1a](runbooks/06-ebs-grafana-cross-az.md).** Đạt checksum, SQLite và cleanup. Chưa thử cutover.
+
+**16/12/2026 · [DR control plane Level 2](runbooks/07-control-plane-dr.md).** Đã thay máy trên dev, kiểm tra hai marker, 59/59 Pod Ready, smoke HTTPS và hai Terraform plan sạch. Cloudflared còn Missing từ trước. Đã kiểm chứng backup mới `20261216T034856Z` và xóa bộ rollback EC2/EBS/snapshot. Tiếp theo tự động hóa lịch và đo RPO/RTO.
+
+## 16/12/2026 — Nghiệm thu RDS trên tài khoản dev mới
+
+[PITR và phục hồi chọn lọc](runbooks/05-rds-pitr-selective-recovery.md) đạt đủ 1.000 dòng. Đã dọn RDS tạm và rule mạng. Chưa đo thời gian phục hồi toàn trình.
+
 ## 13/12/2026 — 3.6c Review và merge GitOps Tunnel PR 55
 
 Tự review phần Tunnel, bổ sung quy tắc SOPS cho secrets/dev, kiểm tra ciphertext và 5 ca hồi quy cho bootstrap Secret. Test SOPS thực với token giả PASS, không giải mã token thật hoặc đọc age private key. PR https://github.com/Vinh5905/blog-gitops/pull/55 squash merge thành 93dabcabd715ca268376368853b01d87458e5f69 lúc 05:16:36 UTC (12:16:36 ICT). CI https://github.com/Vinh5905/blog-gitops/actions/runs/49070655368 PASS toàn bộ, gồm CLI token-file trên image ghim digest chạy non-root/read-only/network none và các gate GitOps hiện có.

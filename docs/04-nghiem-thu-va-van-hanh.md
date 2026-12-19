@@ -145,6 +145,12 @@ Ngưỡng p95/error/SLO trong thiết kế gốc là mục tiêu khởi đầu, 
 
 ## 6. D12 — Backup và restore
 
+**16/12/2026 · [EBS Grafana 1b → 1a](runbooks/06-ebs-grafana-cross-az.md).** Đạt checksum, SQLite và cleanup. Chưa thử cutover.
+
+**16/12/2026 · [DR control plane Level 2](runbooks/07-control-plane-dr.md).** Đã thay máy trên dev, kiểm tra hai marker, 59/59 Pod Ready, smoke HTTPS và hai Terraform plan sạch. Cloudflared còn Missing từ trước. Đã kiểm chứng backup mới `20261216T034856Z` và xóa bộ rollback EC2/EBS/snapshot. Tiếp theo tự động hóa lịch và đo RPO/RTO.
+
+**16/12/2026.** [PITR và phục hồi chọn lọc](runbooks/05-rds-pitr-selective-recovery.md) đạt trên bảng thử. Đã kiểm lại nguồn sau cleanup. Phạm vi Flyway và smoke bên dưới thuộc 12/12.
+
 **Trạng thái 12/12.** RDS PITR đạt trên DB riêng, mất 18 phút 34 giây đến available. Đã kiểm tra dữ liệu mốc, Flyway và smoke. Chưa đo RPO/RTO toàn hệ thống. Xem [tổng kết](tien-do-dev.md), [phục hồi state](runbooks/03-terraform-state-recovery.md) và [phục hồi SOPS](runbooks/04-sops-recovery.md).
 
 ### Phiếu nghiệm thu cho từng lần khôi phục
