@@ -3,6 +3,9 @@
 Các bước chạy thủ công để dựng và vận hành môi trường dev. Đọc [tiến độ dev](../tien-do-dev.md) trước khi mở lại môi trường; trang này ghi rõ code đã có, kết quả đã nhận và phần còn chờ.
 
 - [Giám sát backup và bảo trì dev](08-backup-monitoring.md) — kiểm tra Slack, heartbeat và thời hạn bảo trì trước khi tắt dev.
+- [DR control plane và đồng bộ Terraform](07-control-plane-dr.md) — bằng chứng, giới hạn và rollback.
+- [Snapshot Grafana và restore PVC khác AZ](06-ebs-grafana-cross-az.md) — nghiệm thu storage và SQLite.
+- [RDS PITR và phục hồi chọn lọc](05-rds-pitr-selective-recovery.md) — nghiệm thu 1.000 bản ghi ngày 16/12.
 - [Phục hồi khóa SOPS](04-sops-recovery.md) — kiểm tra và giải mã bản GPG trên máy mới.
 - [Phục hồi Terraform state](03-terraform-state-recovery.md) — chọn phiên bản S3, thử plan trên bản sao local và xử lý lỗi KMS.
 - [Chuẩn bị automation host](01-automation-host.md) — mở phiên SSM, cài công cụ và tạo Python virtualenv cho Ansible.

@@ -1,5 +1,7 @@
 # BlogApp — Lộ trình dựng infrastructure và GitOps cho môi trường dev
 
+**16/12/2026 · Sau [DR](runbooks/07-control-plane-dr.md)** dùng output `control_plane_instance_id` của cluster. Đã xóa máy rollback, EBS và snapshot pre-DR sau khi kiểm chứng backup `20261216T034856Z`. Không bật theo danh sách ID lịch sử.
+
 > Nhập vào repo `blog-infra` ngày **02/11/2026**. Tên `blogapp-infra` và đường dẫn checkout trong tài liệu gốc là tên/vị trí dự kiến cũ; khi thực hành, dùng repo `blog-infra` hiện tại. Xem [README của repo](../README.md) để biết trạng thái nhập tài liệu và tóm tắt quy trình. Các ghi nhận bên dưới giữ ngữ cảnh lịch sử khi biên soạn.
 
 Ngày đối chiếu: **18/10/2026**. Ngôn ngữ hướng dẫn: tiếng Việt.

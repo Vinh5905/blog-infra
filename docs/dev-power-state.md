@@ -1,5 +1,7 @@
 # Trạng thái bật/tắt dev
 
+**16/12/2026 · Sau [DR](runbooks/07-control-plane-dr.md)** dùng output `control_plane_instance_id` của cluster. Đã xóa máy rollback, EBS và snapshot pre-DR sau khi kiểm chứng backup `20261216T034856Z`. Không bật theo danh sách ID lịch sử.
+
 **Mốc kiểm tra cuối ngày 12/12/2026 sau GitOps #51.** Tại lần kiểm tra, dev đang chạy. [Scale-in tự động](worker-pools-per-az.md) thu hồi worker thử ở 1b, còn hai worker Ready và một control plane. ASG mỗi bên desired 1. Đây là lần khác với thao tác thủ công ghi bên dưới. Không suy ra trạng thái nguồn hoặc chi phí hiện tại từ nhật ký. Tra lại AWS trước khi bật/tắt.
 
 Cập nhật 12/12/2026, account 947856326077, region ap-southeast-1, profile blogapp-dev.

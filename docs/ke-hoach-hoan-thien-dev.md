@@ -1,5 +1,11 @@
 # Kế hoạch tiếp tục và nghiệm thu môi trường dev
 
+**16/12/2026 · [EBS Grafana 1b → 1a](runbooks/06-ebs-grafana-cross-az.md).** Đạt checksum, SQLite và cleanup. Chưa thử cutover.
+
+**16/12/2026 · [DR control plane Level 2](runbooks/07-control-plane-dr.md).** Đã thay máy trên dev, kiểm tra hai marker, 59/59 Pod Ready, smoke HTTPS và hai Terraform plan sạch. Cloudflared còn Missing từ trước. Đã kiểm chứng backup mới `20261216T034856Z` và xóa bộ rollback EC2/EBS/snapshot. Tiếp theo tự động hóa lịch và đo RPO/RTO.
+
+**16/12/2026.** [PITR và phục hồi chọn lọc](runbooks/05-rds-pitr-selective-recovery.md) đạt trên dev mới.
+
 Cập nhật ưu tiên ngày 12/12/2026; phần baseline 18/11 được giữ làm lịch sử. Đây là lộ trình điều phối các bước còn lại cho `blogapp-dev`, kết hợp kế hoạch gốc D0–D12 với Checkov, webhook/auto-sync Argo CD và Alloy dùng chung cho log/trace.
 
 Các chương Terraform, Ansible, GitOps và vận hành cung cấp chi tiết kỹ thuật. File này xác định thứ tự hướng dẫn tiếp theo. [GitOps](03-gitops-dev.md), [nghiệm thu và vận hành](04-nghiem-thu-va-van-hanh.md), [bổ sung Checkov/webhook/Alloy](https://github.com/Vinh5905/blog-gitops/blob/main/docs/ke-hoach-dev-checkov-argocd-webhook.md).
