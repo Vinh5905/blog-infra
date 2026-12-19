@@ -21,7 +21,7 @@ Các chương Terraform, Ansible, GitOps và vận hành cung cấp chi tiết k
 | 1 | Backup & Disaster Recovery | RDS PITR đạt, đã backup thủ công Kubernetes và SOPS. [Phạm vi còn mở](tien-do-dev.md) | Khôi phục trên đích riêng, đối chiếu dữ liệu và ghi RPO/RTO |
 | 2 | GitOps Automation | 11 tự động, 4 thủ công. [Đã kiểm chứng webhook, self-heal và prune](tien-do-dev.md) | Đã quan sát polling, bỏ qua thử mất webhook theo phạm vi đã thống nhất |
 | 3 | Dashboard Access & Zero Trust | Argo CD và Grafana dùng đường nội bộ | Ba dashboard qua Access, kiểm được cả quyền cho phép lẫn từ chối |
-| 4 | Cloudflare Security | Chưa triển khai theo hồ sơ hiện có | HTTPS, WAF, giới hạn tốc độ, chính sách bot/DDoS và kiểm soát origin có bằng chứng |
+| 4 | Cloudflare Security | [Nghiệm thu dev ngày 19/12/2026](cloudflare-security-dev.md) | HTTPS, WAF, giới hạn tốc độ, chính sách bot/DDoS và kiểm soát origin có bằng chứng |
 | 5 | Final Acceptance | Đã có các bài thử riêng | Có kịch bản liên hoàn, kết quả phục hồi và hồ sơ demo |
 
 ### 1. Backup & Disaster Recovery
@@ -49,12 +49,12 @@ Kiểm lại cửa sổ PITR và chi phí trước khi tạo đích tạm. Phụ
 
 ### 4. Cloudflare Security
 
-Áp dụng riêng cho đường ứng dụng công khai `dev.blogapp.todicode.tech`. Giữ luồng GitHub webhook máy tới máy tách khỏi đăng nhập dashboard.
+Ứng dụng công khai dùng `blogapp-dev.todicode.tech`. Argo CD dùng polling. Ingress webhook cũ đã gỡ theo PR #31.
 
 1. Ghi cấu hình DNS, TLS và origin trước đổi. Xác nhận HTTPS đến origin, chứng chỉ, health check và cách hoàn nguyên trước khi bật proxy.
 2. Chọn WAF, giới hạn tốc độ đăng nhập/API, chính sách bot và mức bảo vệ DDoS theo gói thực tế. Ghi phạm vi, ngưỡng dựa trên baseline, hành động, sự kiện quan sát và chi phí. Turnstile chỉ là lựa chọn bổ sung nếu cần thay đổi giao diện.
 3. Xác minh truy cập trực tiếp origin từ nguồn ngoài phạm vi cho phép bị từ chối. Kiểm HTTPS, đăng nhập, tạo/đọc/xóa, JWT và ownership qua proxy. Đối chiếu một ca bị chặn có kiểm soát với sự kiện tương ứng. Không tạo tải DDoS.
-4. Kiểm lại GitHub delivery sau thay đổi. Không áp challenge tương tác lên webhook, không miễn trừ toàn bộ /api. Nếu có false positive, hoàn nguyên rule gây lỗi và chạy lại smoke cùng delivery trước khi tiếp tục.
+4. Nếu triển khai lại webhook đã xác thực, kiểm lại GitHub delivery sau thay đổi. Không áp challenge tương tác lên webhook, không miễn trừ toàn bộ /api. Nếu có false positive, hoàn nguyên rule gây lỗi và chạy lại smoke cùng delivery trước khi tiếp tục.
 
 ### 5. Final Acceptance
 
