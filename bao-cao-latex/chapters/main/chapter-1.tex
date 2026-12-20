@@ -1,0 +1,65 @@
+\chapter{Cơ sở lý thuyết và lựa chọn công nghệ}
+
+Chương này trình bày các khái niệm nền tảng của kiến trúc BlogApp và lý do chọn từng công cụ; cách hiện thực cụ thể nằm ở Chương~3 và Chương~4.
+
+\section{DevOps và GitOps}
+
+DevOps là cách tổ chức công việc trong đó phát triển và vận hành cùng chịu trách nhiệm cho toàn bộ vòng đời phần mềm. Về kỹ thuật, DevOps dựa trên tích hợp liên tục (CI) kiểm thử và đóng gói mỗi thay đổi, phân phối liên tục (CD) đưa sản phẩm tới môi trường chạy theo quy trình lặp lại được, và hạ tầng dưới dạng mã (IaC) mô tả máy chủ, mạng, quyền truy cập bằng tệp có thể review như mã nguồn.
+
+GitOps là một cách hiện thực CD trong đó Git là nguồn sự thật duy nhất. Theo OpenGitOps, trạng thái mong muốn phải được khai báo, lưu có phiên bản, được tác tử phần mềm tự động kéo về và đối chiếu liên tục với trạng thái thực~\cite{a:opengitops}. Khác biệt cốt lõi nằm ở chiều điều khiển. Trong mô hình \emph{push}, pipeline CI giữ thông tin xác thực của cụm và chạy lệnh triển khai, nên CI trở thành điểm có quyền quản trị cụm. Trong mô hình \emph{pull}, controller trong cụm theo dõi Git và tự áp dụng thay đổi; CI chỉ cần quyền mở pull request vào kho cấu hình. Nhóm chọn pull vì cụm không phải mở API cho bên ngoài, mọi thay đổi có commit và người review nên hoàn nguyên bằng revert, và controller phát hiện được thay đổi tay làm lệch cấu hình. Cái giá là thêm một kho GitOps và một controller cần bảo vệ cẩn thận.
+
+\section{Hạ tầng dưới dạng mã với Terraform và Ansible}
+
+IaC có hai lớp. Lớp \emph{cấp phát} tạo tài nguyên đám mây; Terraform phục vụ lớp này theo cách khai báo, so sánh mô tả đích với tệp state rồi lập kế hoạch (\texttt{plan}) có thể review trước khi áp dụng (\texttt{apply})~\cite{a:terraform}. State đặt trên S3 có khóa và được chia thành nhiều gốc độc lập để giới hạn phạm vi ảnh hưởng khi một thay đổi sai. Lớp \emph{cấu hình} thiết lập phần mềm bên trong máy; Ansible phục vụ lớp này bằng playbook lũy đẳng, chạy lại nhiều lần cho cùng kết quả~\cite{a:ansible}. Trong đồ án, Ansible kết nối qua AWS Systems Manager (SSM) thay vì SSH, nên máy trong subnet riêng không phải mở cổng quản trị. Tách hai lớp giúp tránh dồn cấu hình vào user-data của EC2, vốn chỉ chạy một lần và khó kiểm tra lại.
+
+\section{Kubernetes tự quản bằng kubeadm}
+
+Cụm Kubernetes gồm \emph{control plane} (kube-apiserver làm cổng đọc ghi trạng thái, etcd lưu trạng thái, scheduler và controller-manager) và các \emph{worker} chạy kubelet cùng container runtime. Mạng Pod, lưu trữ và tích hợp đám mây được cắm vào qua các giao diện chuẩn CNI, CSI và cloud controller manager~\cite{a:k8s-components}. kubeadm là công cụ chính thức để khởi tạo control plane và ghép worker~\cite{a:kubeadm}. So với Amazon EKS, kubeadm buộc người vận hành tự chịu trách nhiệm PKI, etcd, nâng cấp, sao lưu và phục hồi; đây chính là phần kiến thức môn học hướng tới nên nhóm chấp nhận khối lượng vận hành lớn hơn. Hệ quả là workload không có sẵn cơ chế nhận quyền IAM theo ServiceAccount như trên EKS, nên nhóm phải tự công bố OIDC issuer của cụm (Chương~3).
+
+Co giãn có hai tầng tách biệt. Horizontal Pod Autoscaler (HPA) đổi số replica theo metrics như CPU so với request~\cite{a:hpa}. Cluster Autoscaler (CA) đổi số node: tăng desired capacity của Auto Scaling Group khi có Pod Pending vì thiếu tài nguyên, và thu hồi node dư thừa~\cite{a:cluster-autoscaler}. Hai tầng chỉ nối với nhau qua trạng thái Pending, nên chứng minh chuỗi đầy đủ đòi hỏi quan sát cả hai trong cùng một lần thử.
+
+\section{Argo CD và Argo Rollouts}
+
+Argo CD là controller GitOps trong cụm. Mỗi \texttt{Application} chỉ ra một nguồn (kho Git, đường dẫn hoặc chart Helm, phiên bản) và một đích; Argo CD render manifest, so sánh với tài nguyên đang chạy, báo trạng thái Synced/OutOfSync và Healthy/Degraded rồi đồng bộ tự động hoặc theo yêu cầu~\cite{a:argocd}. Mẫu \emph{app of apps} cho một Application gốc quản lý các Application con. Sync hook \texttt{PreSync} chạy trước các tài nguyên khác, phù hợp cho Job migration cơ sở dữ liệu. Config Management Plugin (CMP) cho phép chạy công cụ tùy chọn trong sidecar của repo-server để sinh manifest~\cite{a:argocd-cmp}.
+
+Argo Rollouts thay Deployment bằng đối tượng \texttt{Rollout} hỗ trợ phát hành tiến dần. Trong Blue-Green, phiên bản đang phục vụ (Blue) được Service \emph{active} trỏ tới, phiên bản mới (Green) chạy song song và chỉ nhận traffic qua Service \emph{preview}~\cite{a:rollouts-bg}. Trước khi chuyển, \texttt{AnalysisRun} kiểm tra Green; nếu thất bại, Rollout dừng và giữ Blue~\cite{a:rollouts-analysis}. Khi promote, selector của Service active chuyển sang Green trong một bước. Blue-Green tốn gấp đôi tài nguyên lúc phát hành, đổi lại cho phép kiểm thử bản mới trên cụm thật trước khi người dùng thấy và hủy gần như tức thời.
+
+\section{Quản lý bí mật và observability}
+
+GitOps đòi mọi cấu hình nằm trong Git, nhưng mật khẩu và khóa ký JWT không thể lưu dạng rõ. SOPS mã hóa riêng phần giá trị trong tệp YAML, giữ nguyên tên khóa để vẫn review được cấu trúc~\cite{a:sops}; nhóm dùng khóa age~\cite{a:age}. Người phát triển chỉ cần khóa công khai để mã hóa; khóa bí mật chỉ nằm trong sidecar CMP của Argo CD để giải mã khi render. So với Vault hay External Secrets, cách này không cần thêm máy chủ, đổi lại xoay khóa và phân quyền giải mã phải làm thủ công.
+
+Observability gồm ba loại tín hiệu. \emph{Metrics} được Prometheus scrape định kỳ, truy vấn bằng PromQL, còn Alertmanager gom nhóm và định tuyến cảnh báo~\cite{a:prometheus}. \emph{Log} được Grafana Alloy thu và Loki lưu theo nhãn. \emph{Trace} theo chuẩn OpenTelemetry được lưu trong Tempo. Grafana là giao diện chung. Bộ công cụ này mã nguồn mở và cài bằng Helm qua Argo CD. Vì giám sát trong cụm không thể báo cụm đã chết, các tín hiệu như sao lưu etcd cần được theo dõi từ bên ngoài.
+
+\section{Tổng hợp lựa chọn công nghệ}
+
+Bảng~\ref{tab:tech-choice} tổng hợp các lựa chọn chính. Mỗi công cụ phải gắn với một yêu cầu cụ thể; nhóm không thêm Redis, Kafka, service mesh hay Vault khi chưa có nhu cầu đo được~\cite{a:kien-truc}.
+
+\begin{table}[htbp]
+\centering
+\caption{Tổng hợp lựa chọn công nghệ}
+\label{tab:tech-choice}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Lựa chọn} & \textbf{Phương án khác} & \textbf{Lý do chọn} & \textbf{Cái giá} \\
+\midrule
+GitHub Actions, GHCR & Jenkins, ECR & Mã nguồn đã ở GitHub; có PR check, matrix, OIDC cho ký keyless & Worker cần NAT để kéo image \\
+Terraform & CloudFormation, Pulumi & Plan review được, state tách theo gốc & Tự quản state và thứ tự các gốc \\
+Ansible qua SSM & User-data, SSH & Lũy đẳng, không mở cổng SSH & Cần automation host trong VPC \\
+kubeadm trên EC2 & Amazon EKS, k3s & Học trực tiếp control plane, etcd, PKI & Tự sao lưu, nâng cấp; chưa HA \\
+Calico VXLAN & Flannel & Có NetworkPolicy, không phụ thuộc định tuyến VPC & Overhead đóng gói \\
+Traefik qua NodePort & AWS LB Controller & ALB do Terraform quản lý, định tuyến qua Git & Thêm một chặng mạng \\
+Argo CD, Rollouts Blue-Green & Flux, canary & Quan sát diff và lịch sử; kiểm Green trước khi chuyển & CMP tự cấu hình; gấp đôi tài nguyên khi phát hành \\
+SOPS và age & Vault, External Secrets & Bí mật mã hóa trong Git, không thêm máy chủ & Xoay khóa thủ công \\
+RDS MySQL & MySQL trong cụm & Sao lưu tự động, PITR, tách khỏi vòng đời cụm & Ba DB logic chung một instance \\
+Prometheus, Loki, Tempo; Cloudflare & ELK; CloudFront và AWS WAF & Mã nguồn mở chung Grafana; gói Free có WAF, Access, Tunnel & Tốn tài nguyên worker; phụ thuộc nhà cung cấp ngoài \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Điểm chung của các lựa chọn là ưu tiên công cụ làm lộ rõ cơ chế bên dưới, kể cả khi phải trả giá bằng khối lượng vận hành, vì mục tiêu đồ án là hiểu và chứng minh được từng mắt xích của chuỗi DevOps.
+
+% GHI CHÚ CHO ĐIỀU PHỐI:
+% - Bảng dùng tabularx + booktabs, cột >{...} (array, tabularx tự nạp).
+% - Cột "cái giá" mang tính định tính, không có số đo overhead.

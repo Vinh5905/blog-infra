@@ -1,0 +1,117 @@
+\chapter{Hạ tầng và cụm Kubernetes}
+\label{chap:infra}
+
+Chương này trình bày cách dựng môi trường dev từ tài khoản AWS trống thành một cụm kubeadm có worker tự gia nhập, tự co giãn, có danh tính AWS riêng cho từng thành phần và có bản sao lưu được giám sát từ ngoài cụm. Mỗi mục trả lời: vấn đề gì, luồng chạy ra sao, vì sao chọn cách đó và bằng chứng nào.
+
+\section{Terraform: ba root, ba state}
+\label{sec:terraform}
+
+Hạ tầng dev có hai nhóm tài nguyên với vòng đời khác nhau. VPC, IAM, cân bằng tải và RDS ít đổi nhưng xóa nhầm thì mất dữ liệu hoặc danh tính của cả cụm; còn EC2 của control plane, worker và automation host thường xuyên được chỉnh, bật tắt hay thay thế. Gộp chung một state thì mỗi lần sửa worker cũng phải plan trên cả RDS. Vì vậy mã được chia thành ba \emph{root}, mỗi root một key state trong cùng bucket S3 (Hình~\ref{fig:terraform}): \texttt{bootstrap/state} tạo nền lưu state (KMS, bucket có versioning, chặn công khai, chỉ nhận TLS); \texttt{foundation} tạo VPC hai AZ, security group, IAM, OIDC provider, ALB công khai, NLB nội bộ cho API và RDS; \texttt{cluster} tạo control plane, hai ASG worker và automation host. Phạm vi ảnh hưởng của mỗi lần apply bị chặn theo đúng ranh giới vòng đời~\autocite{b:tf-doc}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{graphics/arch/terraform.png}
+  \caption[Terraform dựng hạ tầng AWS theo ba root]{Terraform dựng hạ tầng AWS theo ba root với ba key state riêng. Nguồn: sơ đồ blogapp-architecture, khối ``Terraform''.}
+  \label{fig:terraform}
+\end{figure}
+
+Hình đọc từ trên xuống. Dải 01 giải bài toán ``con gà và quả trứng'': backend S3 cần bucket có sẵn, nên lần đầu root bootstrap chạy với state cục bộ để tạo bucket, rồi \texttt{init -migrate-state} chuyển chính state đó lên S3. Đường nét đứt từ key foundation xuống dải 03 là \texttt{terraform\_remote\_state}: root cluster \emph{đọc} subnet, security group, instance profile, target group và URL issuer từ state đã lưu, không có sự kiện nào tự kích hoạt apply. Khóa ghi đồng thời dùng \texttt{use\_lockfile} của S3 thay cho bảng DynamoDB, đúng khuyến nghị hiện hành~\autocite{b:tf-s3-backend}. Cuối dải 03, Terraform trao máy cho Ansible.
+
+CI chỉ chạy \texttt{fmt}, \texttt{validate} và Checkov, không có credential AWS và không tự apply. Thay đổi thật đi theo quy trình \texttt{plan -out}, review, dừng nếu có destroy hoặc replace ngoài dự kiến, rồi apply đúng saved plan. Ví dụ khi tách worker thành hai ASG theo AZ, plan được duyệt có 0 xóa nhờ các khối \texttt{moved} giữ nguyên ASG cũ~\autocite{b:worker-pools}.
+
+\section{Dựng cụm bằng Ansible qua SSM}
+\label{sec:ansible}
+
+Ansible chạy trên automation host, một EC2 private không có IP công khai và không tham gia cụm. Người vận hành vào host bằng phiên SSM; từ đó plugin \texttt{aws\_ssm} chạy task trên các node, inventory động lọc EC2 theo tag vai trò~\autocite{b:ansible-ssm}. Không dùng SSH vì không phải mở cổng 22, không cần bastion hay quản lý khóa; mọi phiên đi qua IAM và có dấu vết CloudTrail; quyền của host bị khoanh theo tag. Host cũng là đường quản trị còn dùng được khi Argo CD hoặc chính cụm hỏng~\autocite{b:ansible-doc}.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{graphics/arch/ansible.png}
+  \caption[Ansible đưa EC2 thành cụm Kubernetes]{Bộ playbook Ansible đưa EC2 thành cụm Kubernetes và bàn giao cho Argo CD. Nguồn: sơ đồ blogapp-architecture, khối ``Ansible''.}
+  \label{fig:ansible}
+\end{figure}
+
+Số trong Hình~\ref{fig:ansible} là mã playbook, mỗi playbook là một mốc có điều kiện chứ không tự chạy nối tiếp. Playbook 10 cài hệ điều hành, containerd và kubeadm đã ghim phiên bản. Playbook 20 có guard cho cụm đã tồn tại hoặc dở dang, rồi mới \texttt{kubeadm init} với endpoint là NLB nội bộ. Playbook 25 công bố tài liệu OIDC (Mục~\ref{sec:oidc}), playbook 30 cài Calico VXLAN và AWS Cloud Controller Manager (CCM). Thứ tự có chủ ý: API sẵn sàng trước mạng Pod, worker chỉ join khi đã có mạng và CCM. Dải 03 là đường worker (playbook 41 gọi 10 rồi 40 cho đúng một máy), được dùng lại mỗi khi ASG tạo máy. Dải 04 chạy một lần: cài Node Termination Handler (NTH) và Argo CD; từ đây mọi thành phần khác do GitOps quản lý.
+
+\section{Vòng đời worker với lifecycle hook}
+\label{sec:worker-lifecycle}
+
+Worker chạy trong hai ASG, mỗi ASG một subnet của một AZ, bình thường min 1, max 2. Lý do tách là EBS gắn với AZ: Pod có volume ở 1a chỉ chạy được trên worker ở 1a, và chỉ khi mỗi AZ có ASG riêng thì Cluster Autoscaler mới yêu cầu được ``thêm máy ở 1a''~\autocite{b:worker-pools}. Đoạn cấu hình dưới đây là phần cốt lõi: hook giữ máy mới tối đa 900 giây và mặc định \texttt{ABANDON}, tức worker chưa chứng minh join thành công sẽ bị bỏ; \texttt{ignore\_desired\_capacity\_changes} giao \emph{desired} cho Autoscaler, Terraform chỉ quản min, max và IAM.
+
+\begin{verbatim}
+max_size                        = 2
+ignore_desired_capacity_changes = true
+initial_lifecycle_hooks = [{
+  lifecycle_transition = "autoscaling:EC2_INSTANCE_LAUNCHING"
+  heartbeat_timeout    = 900
+  default_result       = "ABANDON" }]
+\end{verbatim}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{graphics/arch/asg-launch.png}
+  \caption[Launch hook từ Pending:Wait tới InService]{Launch hook đưa worker mới từ Pending:Wait tới InService (ví dụ ASG 1b). Nguồn: sơ đồ blogapp-architecture, khối ``Launch hook''.}
+  \label{fig:asg-launch}
+\end{figure}
+
+Hình~\ref{fig:asg-launch} đọc hàng trên sang phải, hàng giữa sang trái, hàng cuối sang phải. Máy mới ở \texttt{Pending:Wait} phát sự kiện; rule EventBridge của đúng ASG chuyển ID máy và token sang runbook SSM Automation, runbook kiểm lại nhóm, launch template và trạng thái~\autocite{b:asg-lifecycle}. Hàng giữa xử lý hai rủi ro: sự kiện bị giao trùng thì khóa DynamoDB (ID máy ghép hash token) chặn lượt thứ hai; thời gian chờ thì runbook gửi heartbeat, đợi SSM Agent của worker Online tối đa 300 giây rồi gửi lệnh tới \emph{automation host}. Hàng cuối, host chạy Ansible tại commit đã ghim cho đúng worker, đợi Node Ready; chỉ khi lệnh trả Success mới gửi \texttt{CONTINUE} để ASG đưa máy vào InService. Nhánh lỗi (nét đứt hồng) gửi \texttt{ABANDON}. Worker đầu tiên của ASG 1b tự join qua luồng này mà không cần can thiệp tay.
+
+Chiều thu hồi dùng termination hook mặc định \texttt{CONTINUE}: sự kiện đi qua EventBridge vào SQS, NTH cordon và drain Node rồi hoàn tất hook. Hai mặc định trái ngược là có chủ đích: tạo máy thì nghi ngờ đến khi chứng minh, thu hồi thì cố dọn rồi buông, dù không bảo đảm drain luôn xong trước khi hết hạn.
+
+\section{Co giãn hai tầng: HPA và Cluster Autoscaler}
+\label{sec:autoscaling}
+
+Tầng Pod do HPA đảm nhiệm: với API Gateway, HPA chỉnh replicas của Rollout trong khoảng 1--2 theo mục tiêu 60\% CPU so với request, và Argo CD bỏ qua trường này để không giành quyền. Tầng máy do Cluster Autoscaler đảm nhiệm. Hai tầng nối nhau qua một tín hiệu duy nhất: Pod Pending vì không Node nào đủ \emph{requests}.
+
+\begin{figure}[htbp]
+  \centering
+  \archfigure{ca-scale-up}{.938}{
+    \archlabel{archgray}{.125}{.35}{.31}{.375}{03 / Loki Pending}
+  }
+  \caption[Cluster Autoscaler từ Pod Pending tới worker mới]{Cluster Autoscaler từ Pod Pending tới worker mới, kèm kết quả mở rộng cụm thực tế. Nguồn: sơ đồ blogapp-architecture, khối ``Cluster Autoscaler''.}
+  \label{fig:ca-scale-up}
+\end{figure}
+
+Trong Hình~\ref{fig:ca-scale-up}, dải 01: Autoscaler tìm ASG của cụm qua tag, mô phỏng node mẫu từng ASG theo requests, affinity và zone, chọn nhóm xếp được Pod, rồi lấy quyền AWS qua OIDC (Mục~\ref{sec:oidc}); role chỉ được đổi desired và thu hồi máy trên ASG có tag \texttt{owned}. Dải 02: desired tăng 1, máy mới đi qua launch hook ở Hình~\ref{fig:asg-launch}, scheduler đặt Pod. Sau 10 phút mới xét giảm; node chỉ bị thu hồi khi requests dưới 50\% allocatable liên tục 5 phút và Pod xếp lại được nơi khác~\autocite{b:ca-faq}.
+
+Hai tầng đã được kiểm \emph{riêng}. Trong bài thử HPA, k6 chạy 15 phút qua HTTPS, HPA tăng Gateway từ 1 lên 2 replica, 0 lỗi trên 24.257 request, sau tải tự giảm về 1~\autocite{b:hpa-doc}. Trong bài thử Cluster Autoscaler, cụm tăng từ 2 lên 3 worker rồi tự giảm về 2, CloudTrail ghi đúng role Autoscaler gọi thu hồi~\autocite{b:ca-doc}. Dải 03 là tình huống mở rộng cụm thực tế: Loki Pending vì worker 1a hết requests bộ nhớ, còn worker 1b dư RAM nhưng không dùng được vì volume của Loki ở 1a, nên Autoscaler tăng ASG 1a dù CPU thấp. Bài học: Autoscaler quyết định theo requests chứ không theo mức dùng thực tế, và Pod gắn volume một AZ không thể được ASG AZ kia cứu. Điều \emph{chưa} chứng minh là trọn chuỗi HPA $\rightarrow$ Pending $\rightarrow$ Autoscaler trong cùng một lần thử.
+
+\section{Workload identity trên kubeadm bằng OIDC tự host}
+\label{sec:oidc}
+
+CCM, EBS CSI, Cluster Autoscaler và NTH đều cần gọi API AWS. Gắn quyền vào instance profile của worker thì \emph{mọi} Pod trên worker đều lấy được quyền đó qua metadata EC2. EKS giải bằng IRSA với issuer do AWS host; cụm kubeadm không có sẵn nên nhóm tự dựng issuer. Kết quả là role worker không có policy bổ sung, còn quyền AWS gắn với từng ServiceAccount.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{graphics/arch/iam-oidc.png}
+  \caption[IAM và OIDC: quyền của máy và Pod]{Ba role EC2, công bố OIDC issuer và quyền của Pod (ví dụ CCM). Nguồn: sơ đồ blogapp-architecture, khối ``IAM + OIDC''.}
+  \label{fig:iam-oidc}
+\end{figure}
+
+Hình~\ref{fig:iam-oidc} có ba dải. Dải 01 là quyền của máy: ba role EC2 đều có quyền cho SSM Agent; automation host thêm quyền mở phiên theo tag và ghi tài liệu OIDC, control plane chỉ được ghi bản sao lưu, worker không có gì thêm. Dải 02 công bố issuer sau \texttt{kubeadm init}: API server vẫn private, playbook 25 lấy hai tài liệu discovery và JWKS qua SSM, kiểm chỉ có khóa công khai, ghi lên bucket S3 riêng; CloudFront phục vụ chúng qua HTTPS, xác minh xong mới tạo IAM OIDC provider~\autocite{b:oidc-runbook,b:k8s-sa-issuer}. Như vậy API Kubernetes không lộ ra Internet, chỉ khóa công khai để STS kiểm chữ ký là công khai. Dải 03 là đường của Pod: trust policy của role CCM chỉ chấp nhận token có \texttt{aud} là STS và \texttt{sub} đúng ServiceAccount \texttt{kube-system:aws-cloud-controller-manager}; permissions policy chỉ cho ba lệnh \texttt{ec2:Describe*}. Pod gửi JWT tới STS qua \texttt{AssumeRole\allowbreak WithWeb\allowbreak Identity} và nhận credential tạm thời. EBS CSI và Autoscaler dùng cùng mẫu.
+
+\section{Sao lưu etcd và PKI, giám sát ngoài cụm}
+\label{sec:backup}
+
+Cụm chỉ có một control plane, nên mất etcd hoặc PKI là mất cả trạng thái cụm lẫn khả năng đọc Secret. Dải 01 của Hình~\ref{fig:backup}: systemd timer chạy bốn lần mỗi ngày gọi \texttt{backup.py}, script kiểm sức khỏe etcd, chụp snapshot, đóng gói PKI và cấu hình mã hóa Secret, mã hóa từng gói bằng GPG với khóa \emph{công khai} riêng, rồi ghi bản mã kèm SHA-256 lên S3, cuối cùng mới ghi marker \texttt{\_SUCCESS}~\autocite{b:backup-monitoring}. Mã hóa bằng khóa công khai nghĩa là control plane tạo được bản sao nhưng không giải mã được; khóa riêng nằm ngoài AWS. Role control plane chỉ có quyền \texttt{PutObject}, không đọc hay xóa.
+
+\begin{figure}[htbp]
+  \centering
+  \archfigure{backup}{.941}{
+    \archlabel{archgray}{.15}{.177}{.265}{.193}{Kiểm tra giải mã}
+    \archlabel{archgray}{.735}{.177}{.843}{.193}{Đã thử snapshot}
+    \archlabel{archgreen}{.024}{.042}{.975}{.107}{Khôi phục control plane từ etcd, kiểm tra 59/59 Pod Ready và HTTPS.}
+    \archlabel{archgreen}{.024}{.039}{.975}{.071}{RDS PITR phục hồi 1.000 dòng. Kiểm tra checksum và SQLite của Grafana sau khi chuyển AZ.}
+  }
+  \caption[Sao lưu Kubernetes, khóa và dữ liệu]{Sao lưu etcd/PKI, giám sát độc lập ngoài cụm và các lớp dữ liệu khác. Nguồn: sơ đồ blogapp-architecture, khối ``Backup''.}
+  \label{fig:backup}
+\end{figure}
+
+Nếu giám sát chạy trong cụm thì chính lúc cụm hỏng là lúc mất cảnh báo. Dải 02 vì vậy dùng toàn dịch vụ AWS: EventBridge Scheduler gọi Lambda mỗi 15 phút, Lambda chỉ liệt kê object (không đọc nội dung), tìm bộ hoàn chỉnh mới nhất và đẩy metric lên CloudWatch; alarm khi bộ thiếu tệp, quá 7 giờ, quá 12 giờ hoặc chính monitor ngừng gửi heartbeat, chuyển qua SNS tới Slack. Khi chủ động tắt dev, người vận hành đặt lease bảo trì tối đa 24 giờ để tạm bỏ qua cảnh báo tuổi backup. Dải 03 nhắc các lớp dữ liệu khác có cơ chế riêng (state Terraform, RDS, EBS); các lần diễn tập phục hồi được trình bày ở Chương~5.
+
+% GHI CHÚ CHO ĐIỀU PHỐI:
+% - Bản rút gọn: 1 khối verbatim (6 dòng), bỏ khối trust policy (mô tả bằng lời ở 3.5).
+% - Tham chiếu "Chương~5" viết cứng; thay bằng \ref nếu Ch.5 có label.
+% - Chưa có bằng chứng: chuỗi HPA -> Pending -> CA trong cùng một lần thử (đã nêu rõ);
+%   termination hook CONTINUE không bảo đảm drain xong (đã nêu).
+% - Không đưa account ID, ARN, IP, instance ID; hostname issuer OIDC cố ý không ghi.

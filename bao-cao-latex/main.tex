@@ -1,0 +1,141 @@
+% Biên dịch: tectonic -X compile main.tex   (xem README-build.md)
+\documentclass[a4paper, oneside]{project}
+% Engine XeTeX: font được đặt bằng fontspec trong project.cls (thay cho gói vietnam/T5)
+\usepackage{placeins}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{dblfloatfix}
+\usepackage{subfig}
+\usepackage{tabularx,booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{float}
+\usepackage{rotating}
+\usepackage{graphicx}
+\usepackage{lscape}
+\usepackage{caption}
+\usepackage{makecell}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{xurl}
+\usepackage{csquotes}
+\usepackage{hyperref}
+% Tài liệu tham khảo: numeric, theo thứ tự trích dẫn.
+% backend=bibtex vì biber của hệ thống không khớp phiên bản biblatex trong bundle Tectonic;
+% Tectonic tự chạy bibtex nội bộ.
+\usepackage[backend=bibtex, style=numeric, sorting=none, maxbibnames=3, giveninits=false, urldate=iso, seconds=true]{biblatex}
+% biblatex không có tệp ngôn ngữ tiếng Việt: dùng english và Việt hóa vài chuỗi hiển thị
+\DeclareLanguageMapping{vietnamese}{english}
+\DefineBibliographyStrings{vietnamese}{urlseen = {truy cập ngày}, url = {URL}, and = {và}, andothers = {và cộng sự}}
+
+% Config reference
+\IfFileExists{refs/a.bib}{\addbibresource{refs/a.bib}}{}
+\IfFileExists{refs/b.bib}{\addbibresource{refs/b.bib}}{}
+\IfFileExists{refs/c.bib}{\addbibresource{refs/c.bib}}{}
+
+% Cho phép ngắt dòng URL dài trong danh mục tham khảo, giảm overfull do tên kỹ thuật dài
+\setcounter{biburllcpenalty}{7000}
+\setcounter{biburlucpenalty}{8000}
+\setcounter{biburlnumpenalty}{9000}
+\setlength{\emergencystretch}{3em}
+\AtBeginBibliography{\sloppy\small\SingleSpacing}
+\setlength{\bibitemsep}{0pt}
+
+% Khối verbatim: chữ nhỏ hơn một cấp, cách đoạn văn trước/sau
+\setverbatimfont{\normalfont\ttfamily\small}
+\BeforeBeginEnvironment{verbatim}{\par\addvspace{0.4\baselineskip}}
+\AfterEndEnvironment{verbatim}{\par\addvspace{0.4\baselineskip}}
+% Trang xoay ngang hiển thị dọc trong trình xem PDF (đọc bằng cách xoay giấy)
+\setcounter{topnumber}{3}
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\textfraction}{0.1}
+\renewcommand{\floatpagefraction}{0.75}
+
+% Setup hyper link
+\hypersetup{urlcolor=blue,linkcolor=black,citecolor=black,colorlinks=true}
+
+% Chèn file chương nếu đã tồn tại (bỏ qua file chưa có)
+\newcommand{\inputifexists}[1]{\IfFileExists{#1.tex}{\input{#1}}{}}
+
+% Config information
+\upperuniname{ĐẠI HỌC QUỐC GIA TP.HCM}
+\uniname{TRƯỜNG ĐẠI HỌC CÔNG NGHỆ THÔNG TIN}
+\reporttype{Công nghệ DevOps và ứng dụng - NT548.R11}
+\title{Thiết kế và triển khai kiến trúc DevOps\\cho ứng dụng BlogApp microservices\\trên AWS với Kubernetes tự quản lý}
+\supervisor{Giảng viên}
+\supervisorname{GV. Lê Anh Tuấn}
+\newcommand{\danhsachnhom}{%
+  \begin{tabular}{@{}l@{\quad}r@{}}
+    Nguyễn Minh Tuấn & 23521720\\
+    Phạm Hoàng Vinh & 23521793\\
+    Nguyễn Trần Gia Bảo & 24520175
+  \end{tabular}}
+\stunamewithid{\emph{Sinh viên thực hiện (Nhóm 11)}\\[0.5em]\danhsachnhom}
+\AtEveryBibitem{\clearfield{urlyear}\clearfield{urlmonth}\clearfield{urlday}}
+
+% Nhãn trình bày cho sơ đồ có ghi mốc thời gian trong ảnh gốc.
+\definecolor{archhead}{HTML}{222C40}
+\definecolor{archgreen}{HTML}{1B3033}
+\definecolor{archgray}{HTML}{292D32}
+\newcommand{\archlabel}[6]{%
+  \fill[#1] (#2,#3) rectangle (#4,#5);
+  \node[anchor=west,inner sep=0pt,text=white,font=\fontsize{4}{4.5}\selectfont] at (#2,{(#3+#5)/2}) {#6};}
+\newcommand{\archfigure}[3]{%
+  \begin{tikzpicture}
+  \node[inner sep=0pt,anchor=south west] (fig) at (0,0) {\includegraphics[width=\textwidth]{graphics/arch/#1.png}};
+  \begin{scope}[x={(fig.south east)},y={(fig.north west)}]
+    \archlabel{archhead}{.75}{#2}{.985}{.978}{BlogApp / Dev}
+    #3
+  \end{scope}
+  \end{tikzpicture}}
+
+\begin{document}
+
+\coverpage
+
+\frontmatter
+\inputifexists{chapters/front/thanks}
+\clearpage
+\tableofcontents* % bản có sao: không tự liệt kê "Mục lục" trong mục lục
+\clearpage
+\listoffigures
+% Danh sách bảng nối tiếp trên cùng trang với danh sách hình (không sang trang mới)
+{\renewcommand{\clearforchapter}{\par\vspace{2.5\baselineskip}}%
+ \setlength{\beforechapskip}{0pt}%
+ \listoftables}
+\clearpage
+\inputifexists{chapters/front/glossaries}
+
+% Hình, bảng, phương trình đánh số theo chương (1.1, 2.3, ...)
+\counterwithin{equation}{chapter}
+\counterwithin{table}{chapter}
+\counterwithin{figure}{chapter}
+\setcounter{secnumdepth}{3}
+\mainmatter
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\inputifexists{chapters/main/summary}
+\inputifexists{chapters/main/intro}
+
+% Config page header (đóng trang Mở đầu trước để header không lẫn vào phần không đánh số)
+\clearpage
+\fancyhead[R]{\bfseries\nouppercase\rightmark}
+
+% Main chapters
+\inputifexists{chapters/main/chapter-1}
+\inputifexists{chapters/main/chapter-2}
+\inputifexists{chapters/main/chapter-3}
+\inputifexists{chapters/main/chapter-4}
+\inputifexists{chapters/main/chapter-5}
+
+% Conclusion
+\clearpage
+\markboth{Kết luận}{Kết luận}
+\inputifexists{chapters/main/conclusion}
+\clearpage
+\input{chapters/main/resources}
+\clearpage
+% Print references
+\printbibliography[heading=bibintoc, title = {Tài liệu tham khảo}]
+\end{document}

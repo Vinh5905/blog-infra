@@ -1,0 +1,20 @@
+\chapter*{\centering\Large{Mở đầu}}
+\addcontentsline{toc}{chapter}{Mở đầu}
+
+\section*{Lý do chọn đề tài}
+
+Phần lớn sự cố của một hệ thống phần mềm không đến từ dòng mã nghiệp vụ mà đến từ khoảng giữa mã nguồn và môi trường chạy: cấu hình máy chủ được sửa tay rồi không ai nhớ, image được build lại khác với bản đã kiểm thử, bí mật nằm rải rác trong tệp cấu hình, bản phát hành lỗi phải gỡ bằng thao tác khẩn cấp, và khi mất máy thì không ai chắc bản sao lưu có khôi phục được hay không. DevOps ra đời để thu hẹp khoảng cách đó bằng tự động hóa, khai báo và bằng chứng đo được ở mọi bước.
+
+BlogApp là một ứng dụng microservices có quy mô vừa đủ để làm rõ những vấn đề này. Hệ thống có năm thành phần chạy độc lập, ba cơ sở dữ liệu logic, xác thực bằng JWT và một Gateway định tuyến API. Nhóm chọn đề tài đưa BlogApp từ trạng thái chạy cục bộ bằng Docker Compose lên một cụm Kubernetes trên AWS, vận hành hoàn toàn theo mô hình GitOps. Thay vì dùng dịch vụ Kubernetes được quản lý sẵn, nhóm tự dựng cụm bằng kubeadm để trực tiếp xử lý những phần mà môn học hướng tới: control plane và etcd, mạng Pod, lưu trữ, vòng đời node, danh tính workload và phục hồi sau sự cố.
+
+\section*{Mục đích thực hiện đề tài}
+
+Mục đích của đồ án là xây dựng một chuỗi DevOps hoàn chỉnh và có thể kiểm chứng cho BlogApp. Về hạ tầng, toàn bộ tài nguyên AWS được tạo bằng Terraform và cụm Kubernetes được dựng lặp lại bằng Ansible, không phụ thuộc thao tác trên giao diện. Về tích hợp và phân phối, mỗi thay đổi mã phải đi qua kiểm thử, quét bảo mật, build image có chữ ký và được phát hành sang cụm bằng một pull request ghim digest thay vì lệnh triển khai trực tiếp. Về phát hành, các dịch vụ được cập nhật theo chiến lược Blue-Green để bản mới được kiểm tra trước khi nhận traffic và có thể hủy mà không ảnh hưởng người dùng. Về vận hành, hệ thống cần có giám sát metrics, log, trace và cảnh báo; có khả năng co giãn ở cả mức Pod và mức node; có sao lưu và quy trình phục hồi đã diễn tập. Cuối cùng, đường truy cập phải được bảo vệ: ứng dụng công khai đi qua lớp WAF, còn công cụ quản trị chỉ mở cho người vận hành đã xác thực nhiều yếu tố.
+
+\section*{Đối tượng và phạm vi nghiên cứu của đề tài}
+
+Đối tượng nghiên cứu là các kỹ thuật và công cụ DevOps áp dụng cho một ứng dụng microservices: hạ tầng dưới dạng mã với Terraform và Ansible, Kubernetes tự quản bằng kubeadm, CI trên GitHub Actions và chuỗi cung ứng phần mềm, GitOps với Argo CD và Argo Rollouts, quản lý bí mật bằng SOPS, observability với Prometheus, Grafana, Loki và Tempo, cùng lớp bảo vệ biên của Cloudflare.
+
+Phạm vi triển khai thực tế là môi trường dev tại vùng AWS ap-southeast-1 (Singapore). Môi trường này gồm một control plane, hai nhóm worker Auto Scaling ở hai vùng sẵn sàng và một RDS MySQL chứa ba cơ sở dữ liệu logic. Mọi kết quả nêu trong báo cáo đều đo trên môi trường dev này. Đề cương ban đầu dự kiến ba môi trường Dev, Staging và Prod. Trong thời gian thực hiện môn học, nhóm tập trung triển khai Dev. Việc chuyển lưu lượng giữa Blue và Green diễn ra trong cùng môi trường Dev. Nhóm chưa triển khai Staging và Prod, do đó chưa kiểm chứng quy trình chuyển phiên bản và hoàn nguyên giữa các môi trường. Báo cáo không đi sâu vào chức năng nghiệp vụ của BlogApp, chỉ mô tả ứng dụng ở mức cần thiết để hiểu luồng request và yêu cầu vận hành.
+
+Báo cáo gồm năm chương. Chương~1 trình bày cơ sở lý thuyết và lý do lựa chọn công nghệ. Chương~2 mô tả kiến trúc tổng thể, hai đường truy cập và luồng request. Chương~3 trình bày hạ tầng AWS và cụm Kubernetes. Chương~4 trình bày CI/CD và GitOps. Chương~5 tổng hợp kết quả thực nghiệm, đánh giá và các giới hạn còn lại.

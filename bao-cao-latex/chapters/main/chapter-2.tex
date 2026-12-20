@@ -1,0 +1,115 @@
+\chapter{Kiến trúc tổng thể}
+
+\section{Sơ đồ tổng quan}
+\label{sec:arch-overview}
+
+Hình~\ref{fig:overview} chia hệ thống thành sáu khối đánh số. Nét liền là luồng dữ liệu hoặc traffic; nét đứt là quan hệ điều khiển, tra cứu hoặc quản lý.
+
+\begin{sidewaysfigure}
+  \centering
+  \includegraphics[width=\linewidth,height=14.6cm,keepaspectratio]{graphics/arch/overview.png}
+  \caption[Sơ đồ tổng quan kiến trúc BlogApp dev]{Sơ đồ tổng quan kiến trúc BlogApp trên môi trường dev. Nguồn: sơ đồ blogapp-architecture, khối ``Tổng quan BlogApp''.}
+  \label{fig:overview}
+\end{sidewaysfigure}
+
+Khối 01 là chuỗi từ mã nguồn tới GitOps: GitHub Actions kiểm thử, quét chất lượng và bảo mật, build image, đẩy lên GHCR, ký rồi mở pull request ghim digest vào kho GitOps; Argo CD trong cụm kéo thay đổi về (Chương~4). Khối 03 là phần dựng hạ tầng bằng Terraform và Ansible (Chương~3). Khối 04 là môi trường AWS dev tại Singapore: một VPC trải hai AZ với ba tầng subnet, cùng các dịch vụ hỗ trợ như S3 lưu state và bản sao lưu etcd, Route~53 private zone, automation host và hệ thống quan sát. Ba khối còn lại là đường vào: khối 02 cho người dùng qua Cloudflare tới ALB, khối 05 cho quản trị viên qua Cloudflare Access, khối 06 tóm tắt lớp bảo vệ ứng dụng công khai.
+
+Điểm then chốt của sơ đồ là \emph{không có mũi tên nào từ CI đi thẳng vào cụm} và \emph{không có cổng quản trị nào của cụm mở ra Internet}. GitHub Actions chỉ ghi vào GHCR và kho GitOps; API server chỉ nghe sau NLB nội bộ; dashboard chỉ đi qua Tunnel do chính cụm kết nối ra ngoài.
+
+\section{Ba kho mã và nguyên tắc mỗi tài nguyên một chủ}
+\label{sec:arch-repos}
+
+Hệ thống được quản lý bằng ba kho theo nguyên tắc \emph{mỗi tài nguyên có đúng một chủ sở hữu}: mỗi đối tượng, từ subnet AWS tới số replica của một Pod, chỉ được một công cụ ghi và chỉ thay đổi qua một kho~\cite{a:kien-truc}. Bảng~\ref{tab:repos} tóm tắt phạm vi từng kho.
+
+\begin{table}[htbp]
+\centering
+\caption{Phạm vi sở hữu của ba kho mã}
+\label{tab:repos}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Kho} & \textbf{Sở hữu} & \textbf{Không sở hữu} \\
+\midrule
+\texttt{blog\_app\_microservices} & Mã năm thành phần, migration Flyway, CI, image và bằng chứng phát hành & Cấu hình triển khai, quyền vào cụm \\
+\texttt{blog-infra} & Tài nguyên AWS (Terraform), dựng cụm và vòng đời node (Ansible), bootstrap Argo CD & Workload sau bootstrap \\
+\texttt{blog-gitops} & Application Argo CD, chart Helm, values dev, phiên bản phát hành, dashboard, cảnh báo & Tài nguyên AWS, mã nguồn \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ranh giới kho đồng thời là ranh giới quyền. Kho ứng dụng chỉ được mở pull request vào tệp phiên bản phát hành của kho GitOps, nơi mọi image được ghim bằng digest nên image đã kiểm thử chính là image chạy trên cụm. Kho hạ tầng dừng ở việc dựng Argo CD và Application gốc; từ đó mọi thành phần platform do kho GitOps khai báo. Khi hai bộ điều khiển cùng tác động một đối tượng, ranh giới được chia theo trường: Terraform quản lý min, max của Auto Scaling Group nhưng bỏ qua desired capacity để Cluster Autoscaler điều chỉnh; Argo CD bỏ qua trường replicas của Gateway để HPA quản lý.
+
+\section{Mạng AWS và hai đường vào hệ thống}
+\label{sec:arch-network}
+
+\subsection{Phân tầng mạng}
+
+VPC dev trải hai AZ 1a và 1b, mỗi AZ có ba loại subnet với mức phơi nhiễm giảm dần. Subnet public chứa ALB và NAT Gateway. Subnet private chứa control plane, worker và automation host, ra Internet qua NAT nhưng không nhận kết nối mới từ ngoài. Subnet DB chứa RDS MySQL và không có tuyến ra Internet. Cụm gồm một control plane ở 1a và hai Auto Scaling Group worker, mỗi nhóm gắn một AZ, min 1 và max 2 máy. ASG được tách theo AZ vì volume EBS chỉ gắn được vào máy cùng AZ, nên Cluster Autoscaler cần biết chính xác AZ của nhóm nó tăng (Chương~3).
+
+Hai lựa chọn tiết kiệm được chấp nhận có ý thức: một NAT Gateway dùng chung ở 1a và một control plane kiêm etcd. Cả hai là điểm lỗi đơn và nằm trong danh sách giới hạn P0 trước khi lên production~\cite{a:prod-readiness}.
+
+\subsection{Đường vào của người dùng}
+
+Người dùng truy cập \texttt{blogapp-dev.todicode.tech}. Bản ghi được Cloudflare proxy nên trình duyệt kết nối tới edge Cloudflare; request qua WAF, giới hạn tần suất và cache rồi được chuyển bằng HTTPS tới ALB. ALB dùng chứng chỉ ACM, chỉ nhận kết nối từ dải IP của Cloudflare, kết thúc TLS và chuyển tới NodePort của Traefik trên các worker trong target group~\cite{a:cf-security-dev}. ALB do Terraform quản lý còn Traefik định tuyến trong cụm, thay vì dùng AWS Load Balancer Controller, để tách vòng đời tài nguyên AWS khỏi quy tắc định tuyến thay đổi qua Git.
+
+\subsection{Đường vào của quản trị viên}
+
+Quản trị viên có ba nhu cầu, mỗi nhu cầu một đường riêng. \textbf{Dashboard} Argo CD, Grafana và Rollouts đi qua Cloudflare Access và Tunnel (Mục~\ref{sec:arch-edge-access}). \textbf{Kubernetes API} nằm sau một NLB nội bộ chỉ chuyển tiếp TCP 6443, không kết thúc TLS; tên miền API phân giải qua Route~53 private zone, và người vận hành vào VPC bằng phiên SSM tới automation host để chạy Ansible hoặc kubectl. NLB giữ địa chỉ API ổn định khi control plane bị thay trong diễn tập phục hồi. \textbf{Webhook GitHub} đi qua cùng Tunnel trên hostname riêng, chỉ khớp \texttt{/api/webhook}, để Argo CD làm mới ngay khi kho GitOps có commit thay vì chờ polling.
+
+\section{Luồng request tới Pod}
+\label{sec:arch-request}
+
+Hình~\ref{fig:blogapp-pods} theo dõi người dùng đã đăng nhập mở trang chủ. Sơ đồ đọc từ trái sang phải: trình duyệt và Traefik, các Pod trong namespace \texttt{blogapp-dev}, rồi RDS; nét đứt là chiều trả về.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{graphics/arch/blogapp-pods.png}
+  \caption[Luồng request từ trình duyệt tới Pod và RDS]{Luồng request khi người dùng mở trang chủ và tải danh sách bài viết. Nguồn: sơ đồ blogapp-architecture, khối ``BlogApp Pods''.}
+  \label{fig:blogapp-pods}
+\end{figure}
+
+Ở bước 01, \texttt{GET /} qua Cloudflare và ALB tới Traefik, được chuyển tới Pod \texttt{blog-client} nơi Nginx trả về ứng dụng React. Ở bước 02, React gọi \texttt{/api/post/getAllPosts} trên cùng tên miền; Traefik chuyển tiền tố \texttt{/api} tới API Gateway, Gateway định tuyến \texttt{/api/auth}, \texttt{/api/post}, \texttt{/api/comment} tới Service ClusterIP của ba dịch vụ. Service này là Service \emph{active} của Rollout nên Gateway luôn gọi đúng phiên bản đang phục vụ trong Blue-Green. Mỗi dịch vụ tự xác thực JWT (token sai trả 401) và truy vấn cơ sở dữ liệu riêng trên RDS qua TLS. Ở bước 03, React nhận danh sách bài viết và vẽ lại trang.
+
+Luồng này phản ánh hai quyết định. Thứ nhất, nhóm loại bỏ Eureka và Spring Cloud Config Server của mã gốc, dùng Service DNS và ConfigMap/Secret của Kubernetes, bớt hai thành phần trung gian và để cấu hình đi cùng bản phát hành trong Git~\cite{a:kien-truc}. Thứ hai, mỗi dịch vụ có cơ sở dữ liệu logic riêng với hai tài khoản: tài khoản dịch vụ chỉ đọc ghi dữ liệu, tài khoản migrator đổi schema và chỉ Job migration dùng. Ba cơ sở dữ liệu vẫn chung một instance RDS nên chưa tách miền lỗi vật lý. Namespace \texttt{blogapp-dev} cũng chưa có NetworkPolicy; kiểm soát hiện có là JWT tại từng dịch vụ và security group của RDS.
+
+\section{Bảo vệ biên với Cloudflare}
+\label{sec:arch-edge}
+
+Ứng dụng công khai phải nhận request từ bất kỳ ai nên cần lọc và giới hạn; dashboard chỉ dành cho vài người nên cần chặn tất cả trừ người đã xác thực~\cite{a:security-arch}. Nhóm dùng hai sản phẩm Cloudflare cho hai bài toán này, đều trên gói miễn phí.
+
+\subsection{Bảo vệ ứng dụng công khai}
+
+Hình~\ref{fig:cf-security} trình bày các pha xử lý tại edge theo đúng thứ tự áp dụng.
+
+\begin{figure}[htbp]
+  \centering
+  \archfigure{cf-security}{.91}{}
+  \caption[Các lớp bảo vệ ứng dụng công khai tại Cloudflare]{Các pha xử lý request của ứng dụng công khai tại edge Cloudflare và giới hạn origin. Nguồn: sơ đồ blogapp-architecture, khối ``Cloudflare Security''.}
+  \label{fig:cf-security}
+\end{figure}
+
+Sau khi giải mã TLS và gắn HSTS, \emph{Custom rules} chặn đường dẫn nhạy cảm và đặt Managed Challenge cho \texttt{/login}, \texttt{/signup}. \emph{Rate limiting} đếm request tới \texttt{/api/auth/login} theo IP: quá năm lần trong mười giây thì request thứ sáu nhận 429 và bị chặn mười giây. \emph{Managed rules} áp bộ luật WAF mặc định. \emph{Cache} chỉ phục vụ tệp tĩnh có hash; HTML và API luôn về origin để không lộ dữ liệu riêng qua cache chung. Phía origin, security group của ALB chỉ mở cổng 80 và 443 cho 15 dải IPv4 của Cloudflare; kết nối thẳng tới ALB từ máy ngoài bị hết thời gian chờ, nên không thể vòng qua lớp lọc. Giới hạn còn lại là dải IP này dùng chung cho mọi khách hàng Cloudflare; phương án mạnh hơn là mTLS giữa Cloudflare và origin~\cite{a:cf-security-dev}.
+
+\subsection{Truy cập quản trị qua Access và Tunnel}
+\label{sec:arch-edge-access}
+
+Hình~\ref{fig:cf-access} gồm ba vùng: Zero Trust trên Cloudflare (01), connector trong cụm (02) và đăng nhập Google kèm MFA (03).
+
+\begin{figure}[htbp]
+  \centering
+  \archfigure{cf-access}{.93}{
+    \archlabel{archgreen}{.765}{.272}{.957}{.294}{Xác thực hai yếu tố}
+  }
+  \caption[Truy cập dashboard qua Cloudflare Access và Tunnel]{Đường vào ba dashboard qua Cloudflare Access và Tunnel, cùng route webhook GitHub. Nguồn: sơ đồ blogapp-architecture, khối ``Cloudflare Access / Tunnel''.}
+  \label{fig:cf-access}
+\end{figure}
+
+Pod \texttt{cloudflared} chạy với người dùng không đặc quyền, đọc token Tunnel từ Secret và mở kết nối \emph{ra} edge ở cổng 7844; Pod không có Service nhận kết nối vào. Edge giữ bốn route: ba dashboard và webhook~\cite{a:cf-tunnel}. Khi quản trị viên mở dashboard, Access chuyển hướng tới đăng nhập Google, sau đó yêu cầu mã TOTP làm yếu tố thứ hai độc lập. Danh tính khớp chính sách email thì được cấp cookie phiên và đi tiếp vào Tunnel; email ngoài nhóm bị chặn ngay tại edge~\cite{a:cf-access}. Với Rollouts Dashboard vốn không có đăng nhập riêng, connector còn kiểm JWT do Access ký và một NetworkPolicy chỉ cho connector gọi cổng dashboard~\cite{a:access-matrix}. Route webhook là ngoại lệ có chủ đích: không qua Access vì GitHub không đăng nhập được, nhưng Argo CD kiểm chữ ký HMAC; Ingress webhook cũ qua ALB đã được gỡ.
+
+So với mở dashboard qua ALB kèm mật khẩu hay dựng VPN, cách này giúp cụm không có cổng quản trị nào lắng nghe từ Internet và áp MFA trước khi request chạm ứng dụng. Đổi lại, cấu hình Access nằm trên dashboard Cloudflare chứ không trong Git, và một Pod connector duy nhất là điểm gián đoạn khi Pod bị thay thế~\cite{a:cf-tunnel}.
+
+% GHI CHÚ CHO ĐIỀU PHỐI:
+% - Hình overview đặt trong sidewaysfigure (gói rotating) do điều phối thêm.
+% - Bảng tab:repos dùng tabularx/booktabs, cột >{...} (array, tabularx tự nạp).
+% - Chưa có bằng chứng phân quyền Viewer trong Argo CD/Grafana (blog-gitops docs/cloudflare-tunnel-dev.md ghi còn mở).
