@@ -3,11 +3,15 @@
 
 \section{Phương pháp đánh giá}
 
-Mọi phép thử trong chương này chạy trên môi trường dev đã mô tả ở các chương trước: một control plane, hai nhóm worker theo hai Availability Zone và RDS MySQL một instance tại vùng ap-southeast-1. Nhóm áp dụng ba nguyên tắc khi ghi nhận kết quả. Thứ nhất, mỗi kết quả gắn với một mốc revision của ba kho mã nguồn và một thời điểm cụ thể; các số liệu chỉ phản ánh thời điểm đó chứ không phải cam kết dịch vụ. Thứ hai, chỉ kết luận hai cơ chế phối hợp với nhau khi có chuỗi sự kiện của cùng một lần thử. Thứ ba, các phép thử phá hủy (lỗi phân tích, mất scrape, mất control plane) được thiết kế có giới hạn thời gian và có đường hoàn nguyên trước khi chạy. Nhóm đối chiếu kết quả nghiệm thu với cấu hình GitOps tại commit \texttt{ee24e97}~\cite{c:final-acceptance}.
+Nhóm thực hiện các phép thử trên môi trường dev tại AWS Singapore. Cụm gồm một control plane, hai nhóm worker ở hai vùng sẵn sàng và một máy chủ RDS MySQL. Khi nghiệm thu, nhóm đối chiếu cấu hình GitOps với commit \texttt{ee24e97}~\cite{c:final-acceptance}.
+
+Với mỗi lần thử, nhóm ghi lại thời điểm và phiên bản của cả ba repository. Để xác định hai cơ chế có phối hợp với nhau hay không, nhóm đối chiếu chuỗi sự kiện trong cùng một lần chạy. Chẳng hạn, muốn biết việc tăng số Pod có dẫn đến tăng số máy hay không, nhóm đối chiếu cả quyết định của HPA, lý do Pod phải chờ và hoạt động của Auto Scaling Group.
+
+Trước khi chủ động gây lỗi hoặc tắt control plane, nhóm xác định thời hạn thử và cách đưa hệ thống trở lại trạng thái ban đầu. Các số liệu dưới đây chỉ phản ánh điều kiện đã thử trên dev.
 
 \section{Kết quả nghiệm thu chính}
 
-Bảng~\ref{tab:acceptance} tổng hợp bảy hạng mục nghiệm thu, sắp theo thứ tự từ trạng thái nền tới các luồng phát hành, co giãn và vận hành. Cột cuối nêu phạm vi mà kết quả \emph{không} chứng minh, để tránh suy rộng.
+Bảng~\ref{tab:acceptance} tóm tắt tám hạng mục nghiệm thu. Với mỗi hạng mục, nhóm ghi lại cách thử, kết quả quan sát được và những điểm cần kiểm tra thêm.
 
 \begin{table}[htbp]
   \centering
@@ -22,7 +26,7 @@ Bảng~\ref{tab:acceptance} tổng hợp bảy hạng mục nghiệm thu, sắp 
     Trạng thái cụm & Đọc trạng thái node, Pod, PVC, Application và Rollout & 1 control plane và 2 worker Ready; 60 Pod Ready, 5 PVC Bound; 16/16 Application Synced/Healthy; 5/5 Rollout Healthy & Một control plane, chưa phải HA \\
     Smoke HTTPS & Gọi trang chủ và API bài viết không kèm JWT qua Cloudflare & Trang chủ HTTP 200; API trả 401 dạng JSON & Ảnh chụp tại một thời điểm \\
     Blue-Green promote & Đổi Pod template của 4 service Java; AnalysisRun, smoke preview, Promote thủ công & Cả 4 service đạt 3/3 mẫu phân tích, active chuyển sang Green, Blue về 0 sau 180 s & Chưa đo tính liên tục traffic trong lúc chuyển \\
-    Abort và revert & Cố ý gây lỗi revision 12 của PostService & Mẫu đầu tiên trả 0, controller abort trước khi chuyển traffic; revert qua PR \#38, Rollout Healthy & Biểu thức \texttt{or vector(0)} không phân biệt mất target với scrape lỗi \\
+    Abort và revert & Cố ý gây lỗi revision 12 của PostService & Mẫu đầu tiên trả 0, controller abort trước khi chuyển lưu lượng; revert qua PR \#38, Rollout Healthy & Biểu thức \texttt{or vector(0)} không phân biệt mất target với scrape lỗi \\
     HPA dưới tải & k6 10 VU trong 15 phút qua HTTPS, promote Gateway giữa lúc tải & 24.257 request, 0 lỗi HTTP, 26,91 request/s, p95 49,51 ms; HPA 1 $\rightarrow$ 2 $\rightarrow$ 1 & Chỉ tải đọc trên 2 worker, chưa tìm tải tối đa \\
     Cluster Autoscaler & Workload thử riêng gây Pod Pending & Worker 2 $\rightarrow$ 3 $\rightarrow$ 2; CloudTrail ghi đúng role giảm desired & Chưa có chuỗi HPA $\rightarrow$ Pending $\rightarrow$ ASG cùng lần \\
     Cảnh báo Slack & NetworkPolicy tạm chặn scrape PostService, tự hủy sau 8 phút & Quy tắc mất metrics FIRING rồi RESOLVED trên Slack & Quy tắc 5xx và độ trễ mới kiểm bằng \texttt{promtool} \\
@@ -31,47 +35,171 @@ Bảng~\ref{tab:acceptance} tổng hợp bảy hạng mục nghiệm thu, sắp 
   \end{tabularx}
 \end{table}
 
-Hai kết quả phát hành có ý nghĩa nhất là cặp promote và abort. Ở lần promote, cả bốn service Java đều triển khai Green thật, AnalysisRun do controller tạo nhận đúng hash Green và đạt ba lần đo liên tiếp, smoke test qua Service preview đạt trước khi người vận hành bấm Promote~\cite{c:bluegreen-analysis}. Ở lần abort, nhóm cố ý thu hẹp danh sách endpoint Actuator trên Green của PostService; phép đo đầu tiên trả về 0, vượt \texttt{failureLimit: 0}, Rollout chuyển sang Degraded và Service active vẫn trỏ Blue. Sau khi revert cấu hình lỗi qua pull request, Pod Blue giữ nguyên tên và IP, không restart, và smoke test HTTPS đạt cả trước lẫn sau revert. Điều này xác nhận thiết kế ở Chương~\ref{chap:cicd-gitops}: lỗi của bản mới bị chặn trước khi người dùng thấy, và sửa lỗi đi qua Git chứ không qua thao tác tay trên cụm.
+\noindent\textbf{Hai kết quả của cùng cơ chế chuyển phiên bản}
+\begin{description}
+\item[Được duyệt.] Cả bốn dịch vụ Java đều có Pod Green. Nhóm đối chiếu hash của AnalysisRun với Green, kiểm tra ba mẫu liên tiếp rồi thử chức năng qua Service preview. Sau khi cả hai kiểm tra đạt, nhóm mới chọn Promote~\cite{c:bluegreen-analysis}.
+\item[Bị hủy.] Ở revision 12 của PostService, nhóm thu hẹp danh sách endpoint Actuator trên Green. Mẫu đầu tiên trả 0 khiến Rollout chuyển sang Degraded. Service active vẫn trỏ tới Blue. Sau khi hoàn nguyên cấu hình qua pull request, Pod Blue giữ nguyên tên, IP và số lần khởi động lại. Kiểm tra HTTPS đạt cả trước và sau khi hoàn nguyên.
+\end{description}
+
+Phụ lục~\ref{app:runtime} ghi lại trạng thái Rollout và lưu trữ của cụm. \figref{dev-H04} minh họa phép kiểm tra quyền truy cập API độc lập với request trong \figref{dev-H12}.
+
+\evidence{H04}{Phản hồi API khi thiếu JWT}{Request GET tới \texttt{/api/post/getAllPosts} không kèm JWT nhận HTTP 401.}
+
+\subsection{Giám sát dịch vụ và cảnh báo}
+
+Nhóm dùng Prometheus để kiểm tra xem cả bốn dịch vụ Java có cung cấp số liệu hay không (\figref{dev-H08}). Khi một dịch vụ ngừng cung cấp số liệu, thông báo trên Slack cho biết dịch vụ và namespace cần kiểm tra (\figref{dev-D04}). Hai ảnh minh họa hai thời điểm khác nhau.
+
+\evidence{H08}{Kết quả thu thập metrics từ bốn dịch vụ Java}{Prometheus trả về \texttt{up = 1} cho Gateway và ba dịch vụ phía sau. Kết quả này xác nhận khả năng thu thập metrics tại thời điểm kiểm tra.}
+
+\evidence{D04}{Thông báo mất metrics trên Slack}{Alertmanager gửi cảnh báo FIRING cho PostService và Gateway. Dòng RESOLVED trong ảnh thuộc CommentService.}
 
 \section{Co giãn dưới tải}
 
-Hình~\ref{fig:load-scale} ghép ba lớp của bài thử co giãn. Khối 01 là nguồn tải: script k6 đăng nhập một lần trong \texttt{setup()}, sau đó mười người dùng ảo lặp lại việc đọc hồ sơ, danh sách bài viết và bình luận qua HTTPS, đi qua Cloudflare, ALB và Traefik tới Pod Gateway có request CPU 100m. Khối 02 là phản ứng của HPA: khi CPU vượt 60\% so với request, HPA nâng Rollout Gateway lên hai bản, mỗi worker một Pod; Argo CD không kéo số replica về 1 nhờ \texttt{ignoreDifferences}. Giữa lúc tải, nhóm promote một revision Gateway mới. Service active chuyển sang Green với hai endpoint Ready. Sau khi k6 kết thúc, số replica của Blue giảm về 0 khi hết thời gian chờ 180 giây~\cite{b:hpa-doc}. Toàn bộ 24.257 request không có lỗi HTTP, p95 tổng là 49,51 ms. Sau khi tải dừng, HPA giảm về một bản theo cửa sổ ổn định 180 giây.
+Để đánh giá khả năng co giãn, nhóm thực hiện hai phép thử độc lập (\figref{load-scale}). Trong phép thử đầu, nhóm tăng số request đọc và theo dõi Gateway khi chuyển phiên bản. Trong phép thử sau, nhóm tạo một workload cần nhiều tài nguyên hơn mức còn trống để xem cụm có bổ sung worker hay không.
+\begin{flowsteps}
+  \flowstepitem{Tạo tải ổn định} Script k6 đăng nhập một lần trong \texttt{setup()}. Mười người dùng ảo lặp lại việc đọc hồ sơ, danh sách bài viết và bình luận qua HTTPS trong 15 phút. Request đi qua Cloudflare, ALB và Traefik tới Gateway.
+  \flowstepitem{Quan sát HPA} CPU tăng so với mức yêu cầu 100m của mỗi Pod. HPA nâng số bản sao từ một lên hai, mỗi worker chạy một Pod Blue. Argo CD giữ nguyên quyết định này nhờ \texttt{ignoreDifferences}.
+  \flowstepitem{Đưa Green vào thử} Trong lúc k6 tiếp tục gửi request, nhóm đổi Pod template của Gateway. Cấu hình \texttt{previewReplicaCount} tạo một Pod Green để thử. Ba lần đo liên tiếp, cách nhau 30 giây, đều trả về 1. Nhóm kiểm tra chức năng qua Service preview trước khi duyệt~\cite{b:hpa-doc}.
+\end{flowsteps}
+\begin{table}[htbp]
+\centering\small
+\caption{Số Pod Gateway Ready khi chuyển phiên bản dưới tải}
+\label{tab:gateway-flow}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\linewidth}{@{}lcc>{\raggedright\arraybackslash}X@{}}
+\toprule
+Giai đoạn & Blue & Green & Diễn biến \\
+\midrule
+Trước tải & 1 & 0 & Service active trỏ tới một Pod Blue. \\
+Tăng tải & 2 & 0 & HPA tăng số bản sao theo CPU. \\
+Chờ duyệt & 2 & 1 & Chỉ Service preview trỏ tới Green. \\
+Chuyển sang Green & 2 & 2 & Green đã đủ hai Pod. Service active chuyển sang Green. \\
+Kết thúc tải & 2 & 2 & k6 kết thúc trong thời gian chờ thu hồi Blue. \\
+Thu hồi Blue & 0 & 2 & Hết hạn giữ Blue, Rollouts giảm Blue về 0. \\
+Sau ổn định & 0 & 1 & HPA giảm Gateway về một bản sao. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+Bảng~\ref{tab:gateway-flow} giải thích vì sao có lúc quan sát được bốn Pod Ready dù giới hạn HPA là hai. Trong 180 giây sau chuyển phiên bản, Rollouts giữ hai Pod Blue và chỉ hai Pod Green nhận request mới qua Service active. Cửa sổ ổn định 180 giây của HPA được tính độc lập. Trong toàn phiên k6, 24.257 request không có lỗi HTTP và p95 là 49,51~ms.
 
 \begin{figure}[htbp]
   \centering
   \archfigure{load-scale}{.938}{
     \archlabel{archgray}{.689}{.35}{.884}{.375}{Thử riêng với workload gây Pending}
   }
-  \caption[Tải k6, HPA Gateway và Cluster Autoscaler]{Bài thử tải k6: HPA Gateway tăng lên hai bản, Blue-Green chuyển revision giữa lúc tải và nhánh Cluster Autoscaler khi Pod không còn chỗ. Nguồn: sơ đồ blogapp-architecture, khối ``BlogApp Pods / Tải, HPA và Autoscaler''.}
+  \caption[Tải k6, HPA Gateway và Cluster Autoscaler]{Bài thử tải k6: HPA Gateway tăng lên hai bản, Blue-Green chuyển revision giữa lúc tải và nhánh Cluster Autoscaler khi Pod không còn chỗ. \archsource{load-scale}{-- BlogApp Pods / Tải, HPA và Autoscaler}.}
   \label{fig:load-scale}
 \end{figure}
 
-Khối 03 là tầng thứ hai, được kiểm tra độc lập. Một workload thử có request vượt khả năng hai worker khiến Pod Pending với lý do thiếu CPU hoặc RAM; Cluster Autoscaler mô phỏng node mẫu, gọi \texttt{SetDesiredCapacity} lên ASG còn chỗ, worker mới qua launch hook, join cụm và nhận Pod. Khi bỏ workload, controller đánh giá node dư thừa và thu hồi, cụm trở về hai worker~\cite{b:ca-doc}. Cần nói rõ hai tầng này chưa được chứng minh liên hoàn: trần HPA của Gateway là hai bản và hai bản này vừa trên hai worker, nên trong bài k6 không có Pod nào Pending. Tỷ lệ RAM worker 1a lên tới 86\% trong lúc tải cũng cho thấy dư địa cho Green và cho thêm replica là nhỏ.
+\noindent\textbf{Phép thử riêng với Cluster Autoscaler}
+\begin{flowsteps}
+  \flowstepitem{Tạo nhu cầu vượt sức chứa} Nhóm tạo workload có yêu cầu tài nguyên vượt phần còn trống của hai worker. Scheduler báo thiếu CPU hoặc RAM và Pod ở trạng thái Pending.
+  \flowstepitem{Theo dõi máy bổ sung} Autoscaler mô phỏng Node mẫu rồi gọi \texttt{SetDesiredCapacity} cho ASG phù hợp. Worker thứ ba qua launch hook, gia nhập cụm và nhận Pod.
+  \flowstepitem{Dọn workload thử} Sau khi nhóm gỡ workload, Autoscaler đánh giá khả năng di dời các Pod còn lại rồi thu hồi máy dư. Cụm trở về hai worker~\cite{b:ca-doc}.
+\end{flowsteps}
+Trong phiên k6, hai bản sao Gateway vẫn vừa trên hai worker nên không có Pod Pending. Hai phép thử chưa xác nhận HPA trực tiếp dẫn đến tăng số máy trong cùng một phiên. Mức sử dụng RAM 86\% trên worker \texttt{ap-southeast-1a} khi có tải cho thấy phần tài nguyên còn lại cho Green khá hạn chế.
+
+\evidence{H07b}{Theo dõi HPA của Gateway trên Grafana}{Dashboard theo dõi số bản sao và tài nguyên Gateway trong bảy ngày. Khoảng quan sát rộng hơn phiên chạy k6 kéo dài 15 phút.}
 
 \section{Diễn tập khôi phục thảm họa}
 
-Diễn tập quan trọng nhất là thay control plane, vì với kubeadm một control plane, mất máy này là mất toàn bộ khả năng điều phối của cụm. Hình~\ref{fig:dr-cp} mô tả quy trình thay control plane~\cite{c:runbook-cp}. Trước khi thử, nhóm tạo một ConfigMap đánh dấu, chụp etcd, rồi tắt máy cũ và đưa cả hai ASG về 0. Khối 01 đưa bản sao lưu vào máy mới: gói etcd và PKI được giải mã GPG trên laptop vận hành, truyền qua SSM vào vùng \texttt{tmpfs} quyền 0700, so SHA-256 hai đầu; khóa riêng GPG không bao giờ lên EC2. Khối 02 dựng lại etcd và API server: giữ nguyên CA, khóa Service Account và cấu hình mã hóa, chỉ cấp lại chứng chỉ lá theo IP mới bằng từng phase của kubeadm, rồi \texttt{etcdutl restore} với \texttt{--bump-revision} và \texttt{--mark-compacted} để các client đang watch buộc phải đọc lại. Chỉ khi API trả lời đúng tại IP mới, target của NLB mới được đổi. Khối 03 bật controller, scheduler, xóa Node cũ, bật lại RDS và worker, kiểm CNI, CSI, Argo CD, Rollouts và HTTPS. Kết quả: cụm chạy lại với 59/59 Pod Ready và năm Rollout Healthy; Terraform được đồng bộ để plan không còn thay đổi.
+\subsection{Thay control plane và khôi phục trạng thái cụm}
+\figref{dr-cp} theo dõi ba giai đoạn phục hồi control plane duy nhất của cụm~\cite{c:runbook-cp}. Trước diễn tập, nhóm tạo một ConfigMap đánh dấu rồi chụp etcd. Dấu này giúp phân biệt cụm đọc lại đúng dữ liệu cũ với một cụm mới chỉ vừa khởi tạo. Nhóm tắt máy cũ và đưa cả hai ASG về 0.
+\begin{flowsteps}
+  \flowstepitem{Chuyển bản sao tới máy mới} Nhóm giải mã gói etcd và PKI trên laptop vận hành, truyền qua SSM vào vùng \texttt{tmpfs} quyền 0700 và đối chiếu SHA-256 ở hai đầu. Khóa riêng GPG được giữ trên laptop.
+  \flowstepitem{Khôi phục danh tính cụm} Máy thay thế giữ nguyên CA, khóa ServiceAccount và cấu hình mã hóa Secret. Nhóm chỉ cấp lại chứng chỉ lá theo IP mới bằng từng phase của kubeadm để các thành phần cũ tiếp tục tin cậy API server.
+  \flowstepitem{Phục hồi etcd} Nhóm dùng \texttt{etcdutl restore} với \texttt{--bump-revision} và \texttt{--mark-compacted}. Các máy khách đang theo dõi thay đổi phải đọc lại trạng thái sau khôi phục, tránh dùng dữ liệu đã lưu từ trước sự cố.
+  \flowstepitem{Chuyển đích API} Nhóm kiểm tra API server trực tiếp tại IP mới trước khi đổi target NLB. Nhờ giữ nguyên endpoint nội bộ, các thành phần kết nối lại qua tên API quen thuộc.
+  \flowstepitem{Đưa workload trở lại} Nhóm bật controller và scheduler, xóa Node cũ rồi bật lại RDS và worker. Sau khi kiểm tra mạng CNI và lưu trữ CSI, nhóm kiểm tra Argo CD, Rollouts và đường HTTPS từ bên ngoài.
+\end{flowsteps}
+Kết thúc diễn tập, 59/59 Pod Ready và năm Rollout Healthy. Nhóm cập nhật Terraform để lần chạy plan sau không còn đề xuất thay đổi.
 
 \begin{figure}[htbp]
   \centering
   \archfigure{dr-cp}{.936}{}
-  \caption[Phục hồi control plane và etcd vào máy mới]{Phục hồi control plane: đưa bản sao vào máy mới, dựng lại etcd và API, đưa cụm chạy lại. Nguồn: sơ đồ blogapp-architecture, khối ``Backup / Phục hồi control plane''.}
+  \caption[Phục hồi control plane và etcd vào máy mới]{Phục hồi control plane: đưa bản sao vào máy mới, dựng lại etcd và API, đưa cụm chạy lại. \archsource{dr-cp}{-- Backup / Phục hồi control plane}.}
   \label{fig:dr-cp}
 \end{figure}
 
-Nhóm thực hiện riêng hai bài diễn tập khôi phục dữ liệu. Với RDS, nhóm giả lập xóa nhầm 1.000 bài viết trong một bảng thử, dùng Point-in-Time Recovery dựng một instance tạm tại thời điểm trước khi xóa, rồi chỉ chép lại đúng 1.000 cặp \texttt{(id, title)} đã đối chiếu vào bảng nguồn trong một transaction; ứng dụng giữ nguyên endpoint và không mất các giao dịch hợp lệ phát sinh sau mốc phục hồi. Từ lúc gửi yêu cầu tới sự kiện Restored mất khoảng 6 phút 30 giây~\cite{c:runbook-pitr}. Với EBS, snapshot volume Grafana ở AZ 1b hoàn tất trong 44,085 giây, volume mới được tạo ở AZ 1a, gắn qua PV tĩnh vào một Pod kiểm chứng; marker checksum và kiểm tra toàn vẹn SQLite đều đạt~\cite{c:runbook-ebs}.
+\subsection{Khôi phục có chọn lọc trên RDS}
+Bài thử giả lập xóa nhầm 1.000 bài viết trong một bảng thử. Mục tiêu là lấy lại đúng các hàng bị mất đồng thời giữ những giao dịch hợp lệ sau thời điểm xóa.
+\begin{flowsteps}
+  \flowstepitem{Chọn mốc dữ liệu} Nhóm chọn thời điểm trước thao tác xóa và dùng Point-in-Time Recovery dựng một RDS tạm. Ứng dụng tiếp tục kết nối instance gốc trong quá trình này.
+  \flowstepitem{Đối chiếu hai nguồn} Từ instance tạm, nhóm lấy các cặp \texttt{(id, title)} rồi so với bảng nguồn để xác định đúng 1.000 hàng cần đưa trở lại.
+  \flowstepitem{Ghi phần bị thiếu} Nhóm chép lại các hàng đã đối chiếu trong một transaction trên bảng nguồn. Endpoint ứng dụng giữ nguyên. Khoảng 6 phút 30 giây chỉ tính từ khi gửi request tới sự kiện Restored của instance tạm~\cite{c:runbook-pitr}.
+\end{flowsteps}
+\subsection{Kiểm tra bản sao Grafana ở AZ khác}
+\begin{flowsteps}
+  \flowstepitem{Tạo snapshot} Nhóm chụp volume EBS của Grafana ở AZ \texttt{ap-southeast-1b}. Snapshot hoàn tất sau 44,085 giây~\cite{c:runbook-ebs}.
+  \flowstepitem{Gắn bản sao ở AZ \texttt{ap-southeast-1a}} Nhóm tạo volume mới từ snapshot tại AZ đích, khai báo PV tĩnh rồi gắn vào Pod kiểm chứng trong cùng AZ.
+  \flowstepitem{Kiểm tra dữ liệu} Nhóm đối chiếu checksum của tệp đánh dấu và kiểm tra tính toàn vẹn của SQLite. Cả hai phép kiểm tra đều đạt, xác nhận Pod đọc được dữ liệu đã phục hồi.
+\end{flowsteps}
 
-Nhóm \emph{không} công bố RTO hay RPO từ các bài này. Khoảng từ lúc chụp etcd tới lúc 59 Pod Ready bao gồm cả thời gian thao tác thủ công và kiểm tra từng bước, không phải thời gian gián đoạn theo định nghĩa; các mốc mất dịch vụ, phát hiện và dữ liệu cuối cùng còn phục hồi được chưa được ghi đủ~\cite{c:recovery-objectives}. RTO toàn trình vẫn là việc còn mở.
+Thời gian từ lúc chụp etcd đến khi 59 Pod sẵn sàng bao gồm cả lúc nhóm chuẩn bị và kiểm tra từng bước. Dùng toàn bộ khoảng này để tính thời gian gián đoạn sẽ làm sai lệch kết quả. Nhóm cũng chưa ghi đủ thông tin về lúc dịch vụ ngừng hoạt động, lúc phát hiện sự cố và mốc dữ liệu gần nhất có thể phục hồi. Vì vậy, nhóm chưa thể đánh giá hệ thống có đáp ứng mục tiêu RTO và RPO hay không~\cite{c:recovery-objectives}.
 
-\section{Bài học từ các sự cố vận hành}
+\evidence{B23}{Cửa sổ sao lưu và mốc phục hồi của RDS}{Mục Maintenance \& backups của RDS cho biết cửa sổ sao lưu tự động và mốc mới nhất có thể chọn khi phục hồi dữ liệu.}
+
+\section{Những khó khăn khi thực hiện đồ án}
 \label{sec:lessons}
 
-Trong quá trình xây dựng, nhóm ghi lại 53 hồ sơ sự cố theo cùng một khuôn: triệu chứng, giả thuyết, cách kiểm tra, thay đổi và giới hạn còn lại~\cite{c:troubleshooting}. Bốn bài học sau có giá trị chung nhất. \textbf{Blue-Green nhân đôi tài nguyên phụ thuộc, không chỉ Pod.} Khi Blue và Green của ba backend cùng chạy, RDS \texttt{db.t4g.micro} báo \textit{Too many connections} và Pod preview rơi vào CrashLoopBackOff; nhóm phải lập ngân sách kết nối và giảm kích thước pool HikariCP trước khi tiếp tục phát hành. \textbf{Cổng bảo mật phải bao phủ mọi artifact.} Khi Trivy chặn một phiên bản glibc cũ, bản vá ban đầu chỉ áp cho năm image ứng dụng; job migration trên \texttt{main} tiếp tục đỏ và pull request GitOps bị chặn. Bài học là danh sách tám image phải được kiểm như một bộ phát hành duy nhất. \textbf{Init container phải idempotent.} Sau một sự cố node, init container tạo truststore chạy lại trên cùng emptyDir và lỗi vì alias đã tồn tại; mã sửa phải chịu được việc chạy nhiều lần. \textbf{Bộ điều khiển có thể tự làm chậm chính mình.} Cluster Autoscaler chạy trên đúng node cần thu hồi, bị drain, khởi động lại và đếm lại thời gian dư thừa từ đầu; đọc sự kiện cùng CloudTrail mới giải thích được vì sao node chưa bị xóa sau năm phút. Điểm chung của bốn trường hợp là lỗi chỉ lộ ra khi các thành phần tương tác dưới điều kiện thật, điều mà kiểm thử đơn lẻ từng thành phần không phát hiện.
+Nhóm chọn sáu tình huống từ nhật ký triển khai và vận hành BlogApp trên môi trường dev~\cite{c:troubleshooting}.
+
+\subsection{Cấu hình khôi phục vẫn trỏ về control plane cũ}
+
+Trong lần diễn tập khôi phục ở Mục~5.4, nhóm thay máy EC2 chạy control plane. Máy mới có địa chỉ \texttt{10.10.10.143}, còn máy cũ ở địa chỉ \texttt{10.10.10.106} đã tắt. Trước khi khởi động các thành phần Kubernetes, nhóm \href{https://github.com/Vinh5905/blog-gitops/blob/main/docs/troubleshooting/50-dr-control-plane-identity.md}{kiểm tra các tệp trong gói sao lưu} và phát hiện cấu hình etcd, địa chỉ kiểm tra sức khỏe của API server và một số tệp kubeconfig vẫn trỏ về máy cũ.
+
+Điểm dễ bỏ sót là địa chỉ máy còn xuất hiện trong chứng chỉ TLS. Chẳng hạn, khi kết nối trực tiếp đến API server qua IP mới, máy khách kiểm tra xem IP đó có nằm trong danh sách địa chỉ hợp lệ trên chứng chỉ hay không. Nếu chỉ sửa IP trong các tệp YAML, kết nối vẫn có thể bị từ chối dù máy khách đã tin cậy cơ quan cấp chứng chỉ (CA) của cụm.
+
+Nhóm giữ lại CA và các khóa ký để duy trì quan hệ tin cậy với các worker, sau đó dùng kubeadm cấp lại chứng chỉ cho API server và etcd theo địa chỉ mới. Nhóm cũng cập nhật địa chỉ trong cấu hình etcd và các bước kiểm tra sức khỏe, rồi tạo lại kubeconfig của kubelet theo tên máy mới.
+
+Sau khi khôi phục etcd, nhóm gọi trực tiếp \texttt{/readyz} trên máy mới để kiểm tra API server trước khi chuyển NLB sang máy này. Khi hoàn tất khôi phục, cả bốn static Pod đều sẵn sàng. Các worker tiếp tục kết nối qua tên DNS nội bộ quen thuộc dù IP của control plane đã thay đổi.
+
+\subsection{Pod Alloy chờ cấp phát dù worker khác còn nhiều RAM}
+
+Sau khi khôi phục cụm, một Pod Alloy vẫn ở trạng thái \texttt{Pending}. Trên worker thuộc AZ \texttt{ap-southeast-1b}, tổng lượng RAM mà các Pod yêu cầu mới chiếm 40\% dung lượng có thể cấp phát. Pod Alloy chỉ cần 160~MiB. Tuy vậy, scheduler vẫn báo thiếu bộ nhớ.
+
+Khi đọc đầy đủ \href{https://github.com/Vinh5905/blog-gitops/blob/main/docs/troubleshooting/52-alloy-pending-after-dr.md}{sự kiện của scheduler}, nhóm thấy chỉ một Node báo thiếu RAM. Hai Node còn lại không thỏa điều kiện \texttt{NodeAffinity}. Alloy chạy dưới dạng DaemonSet để thu thập log trên từng Node. Pod đang chờ thuộc về worker ở AZ \texttt{ap-southeast-1a}, nơi các Pod khác đã yêu cầu tới 99\% dung lượng RAM có thể cấp phát. Chạy thêm một Pod ở worker bên kia vẫn sẽ bỏ sót log trên worker này.
+
+Nhóm tạm ngừng xếp Pod mới lên worker đang thiếu chỗ bằng lệnh \texttt{cordon}, rồi tạo lại hai Pod của Argo CD trên worker còn dư RAM. Hai Pod này có tổng mức yêu cầu 896~MiB. Sau khi mở lại lịch xếp Pod bằng lệnh \texttt{uncordon}, nhóm kiểm tra Argo CD và xác nhận cả ba Pod Alloy đã sẵn sàng trên một control plane và hai worker.
+
+\newpage
+\subsection{MySQL hết kết nối khi chuyển phiên bản Blue-Green}
+
+Khi Green khởi động, Blue vẫn phục vụ request và giữ các kết nối đến MySQL. Với ba dịch vụ backend, mỗi dịch vụ có một Pod Blue và một Pod Green, sáu Pod có thể mở tới 60 kết nối nếu mỗi Pod dùng tối đa 10. Con số này bằng toàn bộ giới hạn của RDS, trong khi các Job migration và phiên quản trị cũng dùng chung cơ sở dữ liệu.
+
+MySQL báo \textit{Too many connections} và các Pod Green liên tục khởi động lại. Nhóm giảm \href{https://github.com/Vinh5905/blog-gitops/blob/main/docs/troubleshooting/43-mysql-connection-budget-bluegreen.md}{giới hạn kết nối HikariCP} từ 10 xuống 5 cho mỗi Pod. Khi hai phiên bản cùng chạy, sáu Pod dùng tối đa 30 kết nối. Nhóm kiểm tra lại bằng metrics HikariCP và chạy thử API trước và sau khi chuyển traffic. Các bước đều đạt ở mức tải nhẹ.
+
+\subsection{Node đã Ready nhưng không đọc được log của Pod}
+
+Khi kiểm tra một worker, nhóm thấy Node đã ở trạng thái \texttt{Ready}, nhưng cả \texttt{kubectl logs} và \texttt{kubectl exec} đều báo lỗi TLS. Hai thao tác này cần API server kết nối ngược đến kubelet trên worker qua HTTPS. Chứng chỉ mà kubelet dùng để báo trạng thái lên API server chỉ phục vụ chiều kết nối từ worker lên cụm.
+
+Log kubelet cho thấy worker thiếu chứng chỉ để nhận kết nối HTTPS. Nhóm kiểm tra \href{https://github.com/Vinh5905/blog-gitops/blob/main/docs/troubleshooting/05-kubelet-serving-certificate-thieu.md}{yêu cầu cấp chứng chỉ (CSR)}, đối chiếu danh tính Node, tên DNS và địa chỉ IP rồi duyệt yêu cầu phù hợp. Sau khi chứng chỉ được cấp, nhóm đọc được log và truy cập lại container.
+
+Để worker mới có thể tự hoàn tất bước này khi cụm mở rộng, nhóm triển khai \texttt{kubelet-csr-approver} qua GitOps. Trong lần scale-out tiếp theo, controller đã tự duyệt CSR của worker mới. Nhóm chưa thử tình huống gia hạn khi chứng chỉ hết hạn.
+
+\subsection{Grafana từ chối mật khẩu lấy từ Kubernetes Secret}
+
+Nhóm dùng mật khẩu trong Secret để đăng nhập Grafana nhưng vẫn nhận được thông báo sai tên tài khoản hoặc mật khẩu. Grafana lưu tài khoản quản trị trong cơ sở dữ liệu SQLite trên PVC. Khi Pod được tạo lại và dùng tiếp PVC cũ, Grafana vẫn đọc tài khoản đã lưu. Việc cập nhật Secret không tự đổi mật khẩu trong cơ sở dữ liệu đó.
+
+Nhóm đặt lại mật khẩu quản trị trong đúng cơ sở dữ liệu theo giá trị của Secret. Giao diện vẫn báo lỗi như trước, nhưng \href{https://github.com/Vinh5905/blog-gitops/blob/main/docs/troubleshooting/42-grafana-admin-secret-database-lockout.md}{log của Grafana} cho thấy tài khoản đã bị khóa tạm thời sau nhiều lần đăng nhập sai. Sau khi hết thời gian khóa, nhóm đăng nhập được và mở lại các trace trên Grafana.
+
+\newpage
+\subsection{Cluster Autoscaler chạy trên worker sắp bị thu hồi}
+
+Sau năm phút chờ thu hồi, worker đã ngừng nhận Pod mới nhưng EC2 vẫn chạy. Khi đối chiếu \href{https://github.com/Vinh5905/blog-gitops/blob/main/docs/troubleshooting/46-autoscaler-self-eviction.md}{sự kiện Kubernetes với lịch sử hoạt động của ASG}, nhóm nhận ra quá trình thu hồi diễn ra qua ba giai đoạn.
+
+\begin{flowsteps}
+  \flowstepitem{Di chuyển Pod của Autoscaler} Sự kiện \texttt{ScaleDown} liệt kê chính Pod Cluster Autoscaler trong danh sách cần chuyển. Khi worker bắt đầu drain, Pod này dừng và Kubernetes tạo Pod thay thế trên một worker khác.
+  \flowstepitem{Tính lại thời gian chờ} Trong log của Pod mới, mốc \texttt{unneeded since} bắt đầu lại từ lúc Autoscaler đánh giá worker cũ có thể thu hồi. Khoảng năm phút sau mốc mới, Autoscaler mới yêu cầu ASG giảm số máy từ hai xuống một trong AZ \texttt{ap-southeast-1b}.
+  \flowstepitem{Chờ kết nối kết thúc} Lúc này số máy mong muốn đã giảm nhưng EC2 vẫn ở trạng thái \texttt{running}. Lịch sử ASG cho thấy bộ cân bằng tải đang chờ các kết nối hiện có kết thúc. Khi bước này hoàn tất, EC2 chuyển sang \texttt{terminated}.
+\end{flowsteps}
+
+Nhóm theo dõi đến khi cụm còn hai worker, kiểm tra lại các Pod và chạy smoke test qua HTTPS. Toàn bộ quá trình hoàn tất mà nhóm không phải xóa Node hay điều chỉnh số máy của ASG bằng tay.
 
 % GHI CHÚ CHO ĐIỀU PHỐI:
 % - Bảng dùng tabularx + booktabs + \raggedright\arraybackslash (array được tabularx nạp sẵn); không cần gói thêm.
-% - Số liệu: 19/12 từ blog-infra/docs/final-acceptance-dev.md; Blue-Green từ blog-gitops/docs/bluegreen-analysis.md;
+% - Số liệu từ blog-infra/docs/final-acceptance-dev.md; Blue-Green từ blog-gitops/docs/bluegreen-analysis.md;
 %   k6 24.257 request/0 lỗi/26,91 req/s/p95 49,51 ms/RAM 86% từ docs/gateway-hpa-bluegreen.md; CA 2->3->2 từ docs/cluster-autoscaler.md;
-%   alert drill 12/12 từ docs/slack-alerts.md + metrics-alert-drill.md; webhook ~5 s (nhánh thử) và ~3 s (main, PR #83) từ docs/github-webhook-dev.md;
-%   DR 16/12 từ blog-infra/docs/runbooks/05,06,07 và recovery-objectives.md.
+%   alert drill từ docs/slack-alerts.md + metrics-alert-drill.md; webhook ~5 s (nhánh thử) và ~3 s (main, PR #83) từ docs/github-webhook-dev.md;
+%   DR từ blog-infra/docs/runbooks/05,06,07 và recovery-objectives.md.
 % - Chưa có bằng chứng: chuỗi HPA -> Pending -> CA -> ASG cùng lần thử; RTO/RPO toàn trình; tải tối đa.

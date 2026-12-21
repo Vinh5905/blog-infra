@@ -15,6 +15,8 @@
 \usepackage{graphicx}
 \usepackage{lscape}
 \usepackage{caption}
+\captionsetup[figure]{font=it,labelfont=it,textfont=it}
+\DeclareRobustCommand{\figref}[1]{\textit{Hình~\ref{fig:#1}}}
 \usepackage{makecell}
 \usepackage{fancyhdr}
 \usepackage{titlesec}
@@ -57,6 +59,26 @@
 
 % Chèn file chương nếu đã tồn tại (bỏ qua file chưa có)
 \newcommand{\inputifexists}[1]{\IfFileExists{#1.tex}{\input{#1}}{}}
+
+\DeclareRobustCommand{\archsource}[2]{Nguồn: \href{https://vinh5905.github.io/blogapp-architecture/\##1}{BlogApp Architecture #2}}
+\newcommand{\evidence}[3]{%
+  \begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{graphics/evidence/#1.png}
+    \caption[#2]{#3}
+    \label{fig:dev-#1}
+  \end{figure}}
+
+% Các bước trong một luồng dùng số cục bộ, tách biệt với mã khối của sơ đồ.
+\newcounter{flowstep}
+\newenvironment{flowsteps}{%
+  \begin{list}{\textbf{\arabic{flowstep}.}}{%
+    \usecounter{flowstep}\setlength{\leftmargin}{1.8em}%
+    \setlength{\labelwidth}{1.3em}\setlength{\labelsep}{.5em}%
+    \setlength{\itemsep}{4pt}\setlength{\parsep}{0pt}\setlength{\topsep}{6pt}}%
+    \clubpenalty=10000\widowpenalty=10000\raggedright
+}{\end{list}}
+\newcommand{\flowstepitem}[1]{\item \textbf{#1.}\enspace}
 
 % Config information
 \upperuniname{ĐẠI HỌC QUỐC GIA TP.HCM}
@@ -138,4 +160,6 @@
 \clearpage
 % Print references
 \printbibliography[heading=bibintoc, title = {Tài liệu tham khảo}]
+\clearpage
+\input{chapters/main/evidence}
 \end{document}

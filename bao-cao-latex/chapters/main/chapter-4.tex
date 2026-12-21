@@ -1,94 +1,218 @@
 \chapter{CI/CD và GitOps}
 \label{chap:cicd-gitops}
 
-Chương này theo dấu một thay đổi mã nguồn từ lúc được đẩy lên kho ứng dụng tới khi phục vụ người dùng trên cụm dev. Con đường được chia làm hai nửa. CI chạy trên GitHub Actions: kiểm thử, quét bảo mật, đóng gói, ký image và chỉ \emph{đề xuất} phiên bản mới bằng một pull request vào kho GitOps. CD theo mô hình kéo: Argo CD trong cụm đọc kho GitOps, đối chiếu với tài nguyên thật và áp thay đổi; Argo Rollouts điều khiển việc chuyển traffic theo Blue-Green. Không bước nào của CI có quyền ghi vào cụm Kubernetes.
+Một thay đổi đã vượt qua kiểm thử vẫn cần được xét duyệt trước khi đến tay người dùng. GitHub Actions đóng gói và ký image rồi mở pull request trong kho GitOps. Sau khi nhóm duyệt, Argo CD lấy cấu hình mới về cụm. Argo Rollouts quản lý bước chuyển từ phiên bản đang chạy sang phiên bản mới. Với cách phân chia này, nhóm không cần cấp cho CI quyền ghi vào Kubernetes.
 
-\section{Pipeline CI theo cổng chặn}
+\section{Các bước kiểm tra trong quy trình CI}
 \label{sec:ci-pipeline}
 
 \subsection{Cấu trúc pipeline}
 
-Toàn bộ CI của kho ứng dụng nằm trong workflow \texttt{backend-ci.yml}~\cite{c:backend-ci}, mô tả ở Hình~\ref{fig:ci}; các khối đọc theo số thứ tự từ 01 đến 06, riêng khối 06 đọc từ phải sang trái. Job đầu tiên, \texttt{ci-changes}, phân loại đường dẫn bị thay đổi: thay đổi chỉ ở tài liệu thì bỏ qua bước nặng, ngược lại mọi cổng phía sau đều phải chạy. Song song, Gitleaks quét toàn bộ lịch sử Git để tìm bí mật bị commit nhầm và lưu kết quả thành artifact bằng chứng.
+Mỗi khi kho ứng dụng có thay đổi, tác vụ \texttt{ci-changes} trong workflow \texttt{backend-ci.yml} kiểm tra danh sách tệp đã sửa~\cite{c:backend-ci}. Nếu chỉ có tài liệu thay đổi, quy trình bỏ qua các bước tốn nhiều thời gian. Song song với việc phân loại, Gitleaks quét lịch sử Git để tìm mật khẩu hoặc khóa vô tình được đưa vào kho và lưu báo cáo cho nhóm kiểm tra.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{graphics/arch/ci.png}
-  \caption[Pipeline CI trên GitHub Actions]{Pipeline CI trên GitHub Actions: sáu khối từ nhận sự kiện, kiểm thử, quét bảo mật, cửa xuất bản đến ký image và mở pull request GitOps. Nguồn: sơ đồ blogapp-architecture, khối ``Khối CI · GitHub Actions''.}
+  \caption[Pipeline CI trên GitHub Actions]{Quy trình CI từ khi GitHub Actions nhận sự kiện đến khi mở pull request trong kho GitOps. \archsource{ci}{-- CI trên GitHub Actions}.}
   \label{fig:ci}
 \end{figure}
 
-Kiểm thử backend là một ma trận: mỗi module Java chạy \texttt{mvn clean verify} (Surefire và Failsafe) trên runner riêng, giữ nguyên tắc build độc lập của microservices; bước tổng hợp \textit{Backend gate} chỉ đạt khi cả bốn job đạt. Báo cáo JaCoCo được chuyển cho SonarCloud và job \textit{Sonar gate} chờ Quality Gate. Frontend có cổng riêng trên Node.js~22 với Vitest và Vite. Sau đó Trivy quét mã nguồn (phụ thuộc, IaC, Compose), Docker build năm image và Trivy quét lại chính các image đó, sinh SBOM CycloneDX; lỗ hổng HIGH hoặc CRITICAL đã có bản sửa làm cổng thất bại. Image đạt cổng được xuất thành một tệp tar, và bước xuất bản nạp lại \emph{đúng tệp đó} thay vì build lại, nên image lên registry chính là image đã quét.
+\figref{ci} cho thấy các nhánh kiểm tra có thể chạy song song. Job xuất bản image kiểm tra kết quả của từng nhánh dưới đây.
+\begin{flowsteps}
+  \flowstepitem{Kiểm thử backend} Mỗi module Java có runner riêng chạy \texttt{mvn clean verify} với Surefire và Failsafe. Backend gate tổng hợp kết quả của bốn module. Một module thất bại là đủ để chặn xuất bản toàn bộ bản phát hành.
+  \flowstepitem{Phân tích chất lượng} Job Sonar nhận báo cáo độ phủ JaCoCo từ các lần kiểm thử và chờ kết luận Quality Gate trên SonarCloud. Việc chạy xong các bài kiểm thử chưa thay thế được kết luận này.
+  \flowstepitem{Kiểm tra giao diện} Nhánh frontend dùng Node.js~22 để chạy Vitest và build bằng Vite. Kết quả được chuyển riêng cho Frontend gate.
+  \flowstepitem{Quét mã và image} Trivy kiểm tra phụ thuộc, IaC và Compose. Sau khi Docker build năm image, Trivy quét nội dung từng image và sinh SBOM CycloneDX. Lỗ hổng HIGH hoặc CRITICAL đã có bản sửa làm bước kiểm tra thất bại.
+  \flowstepitem{Lưu đúng bản đã kiểm tra} Pipeline xuất các image đạt yêu cầu thành tệp tar. Job xuất bản nạp lại tệp này để tránh trường hợp một lần build mới lấy phụ thuộc khác với lần đã quét.
+\end{flowsteps}
 
-\subsection{Cửa xuất bản và chuỗi cung ứng}
+\evidence{A07}{Quality Gate của API Gateway trên SonarQube Cloud}{SonarQube Cloud hiển thị kết quả Passed cho dự án api-gateway-server. Ảnh tổng quan này không xác định riêng commit của lần chạy CI.}
 
-Job \texttt{publish-images} chỉ chạy khi push lên \texttt{main} và đòi đủ bảy điều kiện: phân loại, Gitleaks, Backend gate, Sonar gate, Frontend gate, Trivy mã nguồn và Trivy image. Chỉ job này có quyền ghi package và quyền xin token OIDC. Script \texttt{publish\_images.py}~\cite{c:publish-images} kiểm lại bằng chứng của các cổng, đẩy image lên GHCR, lấy digest \texttt{sha256}, kéo lại theo digest và so image ID với bản đã quét. Image được ký bằng cosign \textit{keyless}~\cite{c:sigstore}: chứng chỉ ngắn hạn cấp theo token OIDC của workflow, nên không có khóa ký dài hạn phải giữ. Mỗi image ứng dụng còn mang hai attestation là SBOM và provenance SLSA~\cite{c:slsa}, và được verify ngay trong pipeline với ràng buộc đúng workflow trên nhánh \texttt{main}.
+\subsection{Xuất bản và xác minh image}
 
-Ba image migration Flyway được build, quét, đẩy theo digest, ký và kiểm chữ ký trong một job riêng, nhưng không gắn SBOM hay provenance. Khi cả hai job đạt, job mở pull request kiểm lại rằng ứng viên vẫn khớp \texttt{main} hiện tại (tránh lần chạy cũ ghi đè lần chạy mới), sinh tệp giá trị phát hành gồm tám digest và dùng token GitHub App có quyền ghi riêng vào kho GitOps. Một workflow khác quét lại hằng ngày các image đã phát hành để bắt lỗ hổng mới công bố. Giới hạn còn lại là cụm chưa xác minh chữ ký ở tầng admission.
+\noindent\textbf{Điều kiện xuất bản.} Job \texttt{publish-images} chỉ được chạy với sự kiện push lên \texttt{main} khi đủ bảy kết quả gồm phân loại thay đổi, Gitleaks, Backend gate, Sonar gate, Frontend gate, Trivy mã nguồn và Trivy image.
+\begin{flowsteps}
+  \flowstepitem{Đối chiếu kết quả} Script \texttt{publish\_images.py} kiểm tra lại bằng chứng của các bước trước rồi nạp image từ tệp tar~\cite{c:publish-images}. Quyền ghi package và xin token OIDC được cấp ở bước xuất bản.
+  \flowstepitem{Xác định nội dung trên registry} Sau khi đẩy image lên GHCR, script lấy digest SHA-256 do registry trả về, kéo lại image theo digest và so image ID với bản đã quét. Bước này nối kết quả quét cục bộ với đúng nội dung có thể tải về.
+  \flowstepitem{Ký và xác minh} Cosign dùng token OIDC của workflow để xin chứng chỉ ngắn hạn và ký theo digest~\cite{c:sigstore}. Pipeline kiểm tra danh tính workflow cùng nhánh \texttt{main}. Mỗi image ứng dụng còn có chứng thực về thành phần phần mềm (SBOM) và nguồn gốc bản dựng (SLSA provenance)~\cite{c:slsa}.
+\end{flowsteps}
 
-\section{Hợp đồng phát hành bằng digest}
+Ba image dùng cho Flyway có quy trình riêng. Nhóm cũng quét, ký và kiểm tra chữ ký của các image này nhưng chưa đính kèm SBOM và thông tin nguồn gốc như với năm image ứng dụng.
+
+Khi cả hai tác vụ hoàn tất, quy trình kiểm tra lại commit mới nhất trên \texttt{main}. Nếu nhánh đã có thay đổi khác, kết quả của lần chạy cũ có thể đã lỗi thời. Chỉ khi commit còn khớp, GitHub App mới mở pull request cập nhật tám digest trong kho GitOps.
+
+Việc xác minh chữ ký diễn ra trong CI. Cụm Kubernetes chưa kiểm tra lại chữ ký khi tiếp nhận workload.
+
+\evidence{A04b}{Kết quả Backend CI trên GitHub Actions}{GitHub Actions hoàn tất Backend CI lần \#77 sau khi hợp nhất thay đổi về bộ nhớ đệm tài nguyên của blog-client.}
+
+Phụ lục~\ref{app:ci} minh họa cách kiểm tra rò rỉ bí mật ở kho ứng dụng và kiểm tra thay đổi ở kho GitOps.
+
+\evidence{A11}{Xác minh chữ ký image bằng Cosign}{Nhật ký xuất bản ghi nhận việc xác minh chữ ký, chứng thư và bằng chứng trong nhật ký minh bạch của image CommentService.}
+
+\FloatBarrier
+\subsection{Trivy kiểm tra image trước và sau khi phát hành}
+
+\noindent\textbf{Khi build image.} Sau khi Trivy quét một image, \href{https://github.com/Vinh5905/blog_app_microservices/blob/main/scripts/trivy_policy.py}{quy tắc kiểm tra của dự án} lọc các lỗ hổng mức HIGH và CRITICAL đã có bản vá. Nếu còn ít nhất một phát hiện thuộc diện chặn và không có ngoại lệ hợp lệ, job Trivy image gate thất bại. Pipeline dừng trước bước xuất bản image.
+
+Ở lần chạy minh họa trong \figref{dev-TrivyGate}, mã nguồn đã qua kiểm tra nhưng image CommentService chứa ba package bị ảnh hưởng bởi cùng một lỗ hổng mức HIGH, \texttt{CVE-2026-136270}. Trivy ghi nhận một phát hiện cho mỗi package \texttt{libc-bin}, \texttt{libc6} và \texttt{locales}. Vì cả ba đều thuộc diện chặn, \href{https://github.com/Vinh5905/blog_app_microservices/actions/runs/48713651391/job/149743833965\#step:5:2986}{Trivy image gate} kết thúc với mã lỗi 1.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{graphics/evidence/TrivyGate.png}
+\caption[Trivy chặn image CommentService trong CI]{Trivy image gate thất bại. GitHub Actions bỏ qua các bước xuất bản image ứng dụng, xuất bản image Flyway và mở pull request sang GitOps.}
+\label{fig:dev-TrivyGate}
+\end{figure}
+
+\noindent\textbf{Sau khi phát hành.} Một image đã qua kiểm tra vẫn có thể chứa lỗ hổng được công bố sau ngày build. Vì vậy, nhóm cấu hình \href{https://github.com/Vinh5905/blog_app_microservices/blob/main/.github/workflows/trivy-release-rescan.yml}{Trivy published image rescan} chạy hằng ngày, kể cả khi không có commit mới trên \texttt{main}.
+
+Workflow lấy manifest từ lần chạy Backend CI thành công gần nhất trên \texttt{main}, xác minh chữ ký bằng Cosign, tải từng image theo digest và đối chiếu image ID với manifest. Sau đó, Trivy quét lại các package và lưu báo cáo JSON cho từng image. Nếu một image vi phạm chính sách, quy trình tiếp tục kiểm tra các image còn lại rồi báo lỗi khi tổng hợp kết quả.
+
+\figref{dev-TrivyMail} cho thấy GitHub Actions đã gửi nhiều email báo lỗi cho cùng một commit. Email cho biết lần chạy nào thất bại. Log và báo cáo của lần chạy đó mới cho biết nguyên nhân cụ thể.
+
+\evidence{TrivyMail}{Thông báo qua email của workflow quét lại image}{GitHub Actions gửi email khi workflow Trivy published image rescan trên nhánh \texttt{main} thất bại.}
+
+\section{Xác định phiên bản phát hành bằng digest}
 \label{sec:release-contract}
 
-Điểm nối giữa CI và CD là tệp \texttt{release-values.yaml} của môi trường dev trong kho GitOps~\cite{c:release-dev}, ghi tham chiếu dạng \texttt{\ldots/postservice@sha256:\ldots} cho năm image ứng dụng và ba image Flyway, kèm số lần chạy CI và SHA nguồn. Muốn đổi phiên bản đang chạy chỉ có một cách là đổi tệp này qua pull request.
+Nhóm lưu phiên bản của năm image ứng dụng và ba image Flyway trong tệp \texttt{release-values.yaml} của môi trường dev~\cite{c:release-dev}. Với PostService, tham chiếu gồm tên image và digest, viết gọn là \texttt{postservice@sha256:\ldots}. Nhóm có thể tra lại kết quả kiểm thử dựa vào số hiệu lần chạy CI và mã commit ghi trong cùng tệp.
 
-Nhóm không dùng tag, kể cả tag theo SHA, vì tag có thể bị đẩy đè còn digest là băm nội dung nên bất biến. Nhờ vậy, cái được review chính xác là cái sẽ chạy và khớp với chữ ký, SBOM đã sinh ở CI; hoàn nguyên chỉ là revert một pull request, không phụ thuộc registry còn giữ tag nào; image Flyway được ghim cùng image ứng dụng nên phiên bản schema và mã luôn đi theo cặp trong một commit. Cái giá là mỗi lần phát hành là một pull request phải duyệt, điều nhóm chủ động chấp nhận để tập dượt quy trình phát hành có kiểm soát.
+Một tag có thể được gán lại cho image khác, kể cả khi tên tag chứa mã commit. Digest được tính từ nội dung nên người duyệt có thể dùng nó để đối chiếu image sắp triển khai với chữ ký và SBOM do CI tạo ra.
+
+Nhóm cập nhật digest của ứng dụng và Flyway trong cùng một pull request để người duyệt thấy cả thay đổi về mã lẫn thay đổi về cơ sở dữ liệu. Nếu phải quay lại image cũ, nhóm có thể hoàn nguyên commit trong Git. Việc xử lý những thay đổi đã áp dụng lên cơ sở dữ liệu còn phụ thuộc vào khả năng tương thích của schema.
+
+Từ lần chạy CI ở \figref{dev-A04b}, có thể đối chiếu image đã xuất bản với thay đổi trong \figref{dev-A14}. Pull request \#79 đưa digest bắt đầu bằng \texttt{sha256:8bc7f3749b87} vào cấu hình dev tại commit \texttt{d24f428}.
+
+\evidence{A14}{Thay đổi digest của blog-client trong GitOps}{Pull request \#79 cập nhật digest của blog-client trong kho GitOps.}
 
 \section{Argo CD và mô hình App-of-Apps}
 \label{sec:argocd}
 
 \subsection{Từ pull request đến đồng bộ}
 
-Hình~\ref{fig:gitops} mô tả nửa CD. Ở khối 01, CI của kho GitOps render chart Helm ở hai chế độ \texttt{config} và \texttt{app}, kiểm tra manifest, quét Checkov và chạy kiểm thử quy tắc cảnh báo trước khi người review gộp. Khi \texttt{main} đổi, webhook GitHub đi qua Cloudflare Tunnel tới Argo CD, được kiểm chữ ký HMAC rồi kích hoạt làm mới Application~\cite{c:webhook}; polling vẫn chạy làm đường dự phòng. Khối 02 là vòng đối chiếu Git với cụm, khối 03 là pha Blue-Green ở Mục~\ref{sec:bluegreen}.
+\figref{gitops} minh họa cách nhóm sử dụng digest từ lúc đề xuất thay đổi tới khi cụm nhận phiên bản mới.
+\begin{flowsteps}
+  \flowstepitem{Kiểm tra pull request} CI của kho GitOps chạy Helm ở hai chế độ \texttt{config} và \texttt{app}. Các bước tiếp theo kiểm tra manifest, quét Checkov và kiểm thử quy tắc cảnh báo. Người duyệt có thể đối chiếu phần thay đổi với digest mà CI ứng dụng vừa xuất bản.
+  \flowstepitem{Phát hiện commit mới bằng webhook và polling} Khi pull request được merge vào \texttt{main}, GitHub gửi sự kiện push qua webhook (một HTTP POST đến \texttt{webhook-dev.todicode.tech/api/webhook}). Cloudflare chuyển request qua Tunnel đã được \texttt{cloudflared} mở từ trong cụm tới Service \texttt{argocd-server}. Sau khi xác minh chữ ký HMAC, Argo CD làm mới các Application liên quan~\cite{c:webhook}. Song song với webhook, Argo CD vẫn định kỳ kiểm tra nhánh \texttt{main} (polling). Nếu webhook không đến, Argo CD có thể phát hiện commit mới ở lần kiểm tra tiếp theo.
+  \flowstepitem{Tính phần chênh lệch} Argo CD lấy revision của nhánh đích, dựng manifest mong muốn và so với tài nguyên hiện có trong Kubernetes. Khi một digest đổi, trường image trong Pod template của Rollout tương ứng thay đổi.
+  \flowstepitem{Đồng bộ theo sync policy} Với Application bật auto-sync, Argo CD bắt đầu đồng bộ khi phát hiện chênh lệch. Với Application dùng manual sync, nhóm xem diff rồi xác nhận đồng bộ.
+  \flowstepitem{Bàn giao cho Rollouts} Khi các hook trước đồng bộ thành công và manifest mới được áp dụng, Argo Rollouts quản lý ReplicaSet và việc chuyển lưu lượng. Trạng thái Synced vẫn có thể xuất hiện trong lúc phiên bản mới đang chờ duyệt ở Mục~\ref{sec:bluegreen}.
+\end{flowsteps}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{graphics/arch/gitops.png}
-  \caption[Luồng GitOps từ pull request đến bản phát hành]{Luồng GitOps trên dev: kiểm tra pull request, Argo CD đối chiếu Git với cụm, nhánh cấu hình đồng bộ thủ công và pha Blue-Green. Nguồn: sơ đồ blogapp-architecture, khối ``Khối GitOps · Dev''.}
+  \caption[Luồng GitOps từ pull request đến bản phát hành]{Luồng GitOps trên dev: kiểm tra pull request, Argo CD đối chiếu Git với cụm, nhánh cấu hình đồng bộ thủ công và pha Blue-Green. \archsource{gitops}{-- GitOps trên dev}.}
   \label{fig:gitops}
 \end{figure}
 
+\evidence{A17}{Phản hồi webhook khi GitHub gửi sự kiện push}{GitHub nhận HTTP~200 từ endpoint webhook của Argo CD sau khi gửi sự kiện push.}
+
+
+\FloatBarrier
+\figref{dev-A17} cho thấy GitHub nhận HTTP~200 khi gửi webhook. Muốn biết cụm đã đồng bộ commit nào, nhóm đối chiếu mã commit với lịch sử triển khai của Argo CD ở Phụ lục~\ref{app:sync}.
+
 \subsection{Phân tầng Application và AppProject}
 
-Application gốc \texttt{platform-root-dev}, áp một lần lúc bootstrap, trỏ vào thư mục chứa mười ba Application nền tảng (ingress, chứng chỉ, lưu trữ, Autoscaler, Rollouts, Tunnel, monitoring, Loki, Tempo, Alloy\ldots). Cộng với \texttt{blogapp-dev} (chart chế độ \texttt{app}) và \texttt{blogapp-dev-config} (chế độ \texttt{config}) là mười sáu Application. Mỗi nhóm thuộc một AppProject giới hạn kho nguồn, namespace đích và loại tài nguyên; project của ứng dụng không được tạo tài nguyên cấp cụm, nên lỗi trong chart ứng dụng không thể ghi đè thành phần nền tảng.
+Khi cài đặt Argo CD, nhóm tạo Application gốc \texttt{platform-root-dev} và trỏ nó tới thư mục khai báo 13 Application nền tảng. Các Application này quản lý mạng, chứng chỉ, lưu trữ, co giãn, phát hành và giám sát. Tính cả Application gốc và hai Application của BlogApp là \texttt{blogapp-dev} và \texttt{blogapp-dev-config}, cụm có 16 Application.
 
-\subsection{Chính sách đồng bộ: mười một tự động, năm thủ công}
+\href{https://github.com/Vinh5905/blog-gitops/blob/main/projects/blogapp-dev.yml}{AppProject \texttt{blogapp-dev}} giới hạn cả nguồn cấu hình lẫn phạm vi triển khai. Argo CD chỉ nhận manifest từ repository \texttt{blog-gitops} và chỉ cho phép triển khai vào namespace \texttt{blogapp-dev} trên cụm hiện tại.
 
-Khi nghiệm thu, mười một Application tự đồng bộ với \texttt{selfHeal}, năm Application đồng bộ thủ công, và \texttt{prune} tắt trên toàn bộ~\cite{c:auto-sync}. Tiêu chí phân loại là \emph{một lần sync sai có hoàn nguyên được bằng Git hay không}. Workload không trạng thái như chart ứng dụng hay Alloy được tự đồng bộ để xóa drift do thao tác tay. Năm Application thủ công đều có lý do: cấu hình ứng dụng chứa Secret mà Job Flyway đọc nên phải sync trước release phụ thuộc; monitoring mang CRD, admission webhook và PVC; Loki và Tempo giữ dữ liệu trên EBS, một thay đổi retention có thể xóa dữ liệu không lấy lại được; Tunnel gắn với token và chính sách Access ngoài Git.
+Ví dụ, chart có thể tạo Service cho PostService hoặc Job chạy Flyway vì cả hai loại tài nguyên này nằm trong danh sách được phép và thuộc một namespace. Ngược lại, ClusterRole có phạm vi toàn cụm. Nếu chart khai báo thêm một ClusterRole, Argo CD sẽ từ chối đồng bộ tài nguyên đó vì danh sách \texttt{clusterResourceWhitelist} của AppProject đang để trống. Giới hạn này áp dụng cho các Application thuộc project BlogApp.
 
-Application \texttt{blogapp-dev} còn khai báo \texttt{ignoreDifferences} cho hai trường do bộ điều khiển khác ghi: hash revision trong selector Service (Argo Rollouts) và \texttt{spec.replicas} của Rollout Gateway (HPA), kèm \texttt{RespectIgnoreDifferences=true}. Thiếu cấu hình này, \texttt{selfHeal} sẽ liên tục kéo hai trường về giá trị trong Git, phá cả việc chuyển traffic lẫn co giãn.
+\evidence{G02}{Cây tài nguyên của Application gốc}{Một phần cây tài nguyên của \texttt{platform-root-dev} trên Argo CD. Mỗi nhánh dẫn tới một Application con.}
 
-\section{Giải mã bí mật bằng Config Management Plugin}
+\subsection{Sync policy của các Application trên môi trường dev}
+
+Nhóm quyết định cách đồng bộ dựa trên khả năng khắc phục nếu thay đổi gặp lỗi. Khi nghiệm thu, 11 Application tự đồng bộ và bật \texttt{selfHeal}. Năm Application còn lại được đồng bộ thủ công. Nhóm tắt \texttt{prune} trên cả 16 Application~\cite{c:auto-sync}.
+
+Với một Application bật auto-sync, thay đổi đã merge vào Git có thể được áp dụng ngay khi Argo CD phát hiện chênh lệch. Với năm Application dưới đây, nhóm giữ bước xác nhận thủ công để kiểm tra các thành phần phụ thuộc trước khi thay đổi có hiệu lực.
+\begin{itemize}
+\item \textbf{Cấu hình ứng dụng.} Application \texttt{blogapp-dev-config} quản lý ConfigMap và Secret, còn \texttt{blogapp-dev} triển khai ứng dụng và chạy Job Flyway ở bước \texttt{PreSync}. Hai Application đồng bộ độc lập. Nếu merge cấu hình và bản phát hành cùng lúc, Flyway có thể khởi động trước khi Secret mới có mặt trong cụm.
+
+Ví dụ, Flyway đọc \texttt{FLYWAY\_PASSWORD} từ Secret khi Pod khởi động. Nếu thiếu key, container chưa thể khởi động. Nếu Secret vẫn chứa mật khẩu cũ trong khi MySQL đã đổi mật khẩu, Flyway không thể đăng nhập và quá trình phát hành dừng ở bước migration. Vì vậy, nhóm đồng bộ và kiểm tra \texttt{blogapp-dev-config} trước, sau đó mới merge bản phát hành phụ thuộc vào cấu hình mới. Thứ tự này do quy trình phát hành quy định.
+\item \textbf{Monitoring, Loki và Tempo.} Với \texttt{platform-monitoring-dev}, nhóm kiểm tra thay đổi của CRD, admission webhook và PVC trước khi nâng cấp bộ giám sát. Riêng dashboard và alert rule thuộc Application cấu hình giám sát vẫn được đồng bộ tự động.
+
+Hai Application của Loki và Tempo hiện đặt thời gian lưu log và trace là 72 giờ. Ví dụ, nếu một commit giảm thời gian lưu xuống 24 giờ và auto-sync đang bật, Argo CD sẽ áp dụng giá trị mới ngay khi phát hiện thay đổi. Đến kỳ dọn dữ liệu, Loki và Tempo có thể xóa các bản ghi đã quá 24 giờ. Đổi cấu hình về 72 giờ chỉ thay đổi cách xử lý dữ liệu còn lại. Các bản ghi đã xóa không tự xuất hiện trở lại. Manual sync cho phép kiểm tra giá trị mới trước khi áp dụng.
+\item \textbf{Cloudflare Tunnel.} Application \texttt{platform-cloudflared-dev} đồng bộ Deployment của connector \texttt{cloudflared} trong cụm. Token nằm trong Secret \texttt{cloudflared-token}, còn các route và Access policy được cấu hình trên Cloudflare. Argo CD không cập nhật các policy này.
+
+Ví dụ, thay đổi image hoặc tên Secret trong Deployment sẽ tạo Pod mới. Nếu tham chiếu sai tên Secret, Pod không thể gắn token. Nếu token không hợp lệ, connector không thể thiết lập Tunnel. Khi không còn connector hoạt động, cả ba dashboard và webhook GitHub đều mất đường truy cập qua Tunnel. Nhóm kiểm tra diff của Deployment và đối chiếu Secret trước khi xác nhận đồng bộ.
+\end{itemize}
+
+\subsection{Các trường do Argo Rollouts và HPA quản lý}
+
+Argo CD dùng Git làm mốc so sánh cấu hình. Trong khi đó, hai giá trị thay đổi ngay khi ứng dụng đang chạy. Argo Rollouts đổi selector của Service để chuyển phiên bản. HPA điều chỉnh số Pod Gateway theo tải. Đoạn YAML dưới đây trích từ \href{https://github.com/Vinh5905/blog-gitops/blob/main/environments/dev/app-application.yaml}{app-application.yaml}, rút gọn phần \texttt{spec} của \texttt{blogapp-dev}.
+
+\par\addvspace{10pt}
+\noindent\begin{minipage}{\linewidth}
+\small
+\begin{verbatim}
+ignoreDifferences:
+  - group: ""
+    kind: Service
+    namespace: blogapp-dev
+    jsonPointers:
+      - /spec/selector/rollouts-pod-template-hash
+  - group: argoproj.io
+    kind: Rollout
+    name: api-gateway-server
+    namespace: blogapp-dev
+    jsonPointers:
+      - /spec/replicas
+syncPolicy:
+  syncOptions:
+    - RespectIgnoreDifferences=true
+\end{verbatim}
+\end{minipage}\par\addvspace{10pt}
+
+\begin{itemize}
+\item \textbf{Selector của Service.} Khi nhóm chọn Promote, Argo Rollouts thay hash của Blue bằng hash của Green. Nếu Argo CD ghi lại selector cũ, Service có thể chuyển request về sai phiên bản. Quy tắc đầu tiên chỉ bỏ qua phần hash, nên Argo CD vẫn phát hiện thay đổi ở các trường khác như cổng của Service.
+\item \textbf{Số bản sao Gateway.} Khi tải tăng, HPA có thể tăng số Pod từ một lên hai. Nếu Argo CD áp lại giá trị một từ Git, Gateway sẽ mất một Pod ngay lúc tải cao. Quy tắc thứ hai chỉ áp dụng cho trường \texttt{spec.replicas} của Rollout Gateway.
+\end{itemize}
+
+\texttt{ignoreDifferences} bỏ qua hai trường trên khi so sánh Git với cụm. Tùy chọn \texttt{RespectIgnoreDifferences=true} giữ lại giá trị đang chạy trên tài nguyên đã tồn tại khi Argo CD đồng bộ những thay đổi khác, chẳng hạn như cập nhật image.
+
+\section{Giải mã Secret bằng Config Management Plugin}
 \label{sec:cmp}
 
-Mật khẩu database, khóa JWT và CA của RDS được lưu ngay trong Git dưới dạng mã hóa SOPS với khóa age~\cite{a:sops}, để cấu hình vẫn được review và versioning. Argo CD không tự giải mã SOPS, nên nhóm viết một Config Management Plugin~\cite{a:argocd-cmp} tên \texttt{blogapp-helm-sops-v1} chạy như sidecar của repo-server.
+Tệp \texttt{secrets.enc.yaml} trong Git lưu các giá trị đã được SOPS mã hóa bằng age, gồm mật khẩu database, khóa JWT và chứng chỉ CA của RDS~\cite{a:sops}. Để tạo Kubernetes Secret từ các giá trị này, nhóm tích hợp plugin \texttt{blogapp-helm-sops-v1} vào Argo CD~\cite{a:argocd-cmp}. Plugin chạy trong một container riêng gọi là sidecar, cùng Pod với repo-server.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{graphics/arch/cmp.png}
-  \caption[Plugin CMP giải mã và dựng cấu hình dev]{Plugin CMP: cấp khóa age ngoài Git, chuẩn bị sidecar repo-server, render khi cần và đồng bộ thủ công cấu hình dev. Nguồn: sơ đồ blogapp-architecture, khối ``GitOps / CMP · Config''.}
+  \caption[Plugin CMP giải mã và dựng cấu hình dev]{Plugin CMP: cấp khóa age ngoài Git, chuẩn bị sidecar repo-server, render khi cần và đồng bộ thủ công cấu hình dev. \archsource{cmp}{-- GitOps / CMP}.}
   \label{fig:cmp}
 \end{figure}
 
-Hình~\ref{fig:cmp} đọc từ trên xuống. Khối 0 là bước duy nhất ngoài Git: người vận hành đưa khóa age riêng vào Secret \texttt{argocd-cmp-age}, được gắn thành tệp chỉ đọc cho riêng sidecar. Khối A là lúc cài Argo CD: sidecar được khai báo trong giá trị Helm, image CMP kéo từ GHCR theo digest. Khối 01 là luồng render: repo-server lấy đúng revision và chuyển mã nguồn qua Unix socket cho sidecar; sidecar giải mã \texttt{secrets.enc.yaml} vào tệp tạm, chạy \texttt{helm template} và trả manifest qua stdout. Tệp tạm bị xóa kể cả khi lỗi, và mọi lỗi SOPS hay Helm làm render dừng hẳn thay vì sinh manifest thiếu. Khối 02: Application này chỉ so sánh tự động, việc áp do người vận hành quyết định sau khi xem diff.
+\figref{cmp} minh họa cách một giá trị, chẳng hạn như mật khẩu Flyway, đi từ tệp mã hóa trong Git tới Secret mà Job migration sử dụng.
+\begin{flowsteps}
+  \flowstepitem{Cấp khóa giải mã cho sidecar} Khi cài Argo CD, nhóm tạo Secret \texttt{argocd-cmp-age} trong namespace \texttt{argocd} và chỉ gắn khóa riêng của age vào sidecar ở chế độ chỉ đọc. Secret này chứa khóa dùng để giải mã cấu hình, khác với Secret chứa mật khẩu mà Flyway đọc trong namespace \texttt{blogapp-dev}.
+  \flowstepitem{Lấy đúng phiên bản cấu hình} Khi Argo CD kiểm tra \texttt{blogapp-dev-config}, repo-server lấy nội dung repository tại commit cần đồng bộ. Repo-server chuyển các tệp cho sidecar qua Unix socket, tức kênh liên lạc nội bộ giữa hai container. Chart Helm và các tệp giá trị vì thế cùng thuộc một commit.
+  \flowstepitem{Giải mã giá trị} Trong sidecar, \href{https://github.com/Vinh5905/blog-infra/blob/main/ansible/files/argocd-cmp/render-blogapp}{script render-blogapp} chạy \texttt{sops decrypt} với khóa age đã gắn. SOPS ghi các giá trị vừa giải mã vào tệp tạm \texttt{secrets.values.yaml}. Bản trong Git vẫn được mã hóa.
+  \flowstepitem{Tạo manifest} Lệnh \texttt{helm template} kết hợp \texttt{values.yaml} với tệp tạm ở chế độ \texttt{chartMode=config}. Helm tạo các manifest ConfigMap và Secret, trong đó có key \texttt{FLYWAY\_PASSWORD}. Sidecar trả kết quả cho repo-server và xóa thư mục tạm khi script kết thúc. Nếu SOPS hoặc Helm gặp lỗi, quá trình dựng manifest dừng lại.
+  \flowstepitem{Đồng bộ vào cụm} Argo CD đối chiếu manifest vừa tạo với tài nguyên hiện có. Sau khi nhóm xác nhận sync, Application Controller cập nhật Secret trong \texttt{blogapp-dev}. Job Flyway khởi động sau đó sẽ lấy mật khẩu từ Secret này.
+\end{flowsteps}
 
-Git chỉ chứa recipient công khai và giá trị đã mã hóa; khóa riêng chỉ nằm trong một Secret của namespace \texttt{argocd}, và plugin không có quyền ghi vào Kubernetes API. So với Sealed Secrets hay External Secrets Operator, cách này không cần thêm controller hay dịch vụ trả phí; cái giá là khóa age phải được sao lưu và có quy trình khôi phục riêng.
+Plugin chỉ dựng manifest và không có quyền ghi vào Kubernetes API. Bản sao khóa age được lưu độc lập với snapshot etcd theo quy trình ở Mục~\ref{sec:backup}.
+
+\evidence{G05}{Plugin giải mã của Application cấu hình}{Argo CD dùng \texttt{blogapp-helm-sops-v1} cho \texttt{blogapp-dev-config}. Application đã đồng bộ và đạt Healthy.}
 
 \section{Phát hành Blue-Green có kiểm chứng}
 \label{sec:bluegreen}
 
 \subsection{Trình tự một lần phát hành}
 
-Năm workload ứng dụng là Rollout của Argo Rollouts~\cite{a:rollouts-bg}. Hình~\ref{fig:release-bg} theo dấu một service qua ba khối.
+Năm workload ứng dụng là Rollout của Argo Rollouts~\cite{a:rollouts-bg}. \figref{release-bg} theo dấu một service qua ba khối.
 
 \begin{figure}[htbp]
   \centering
   \archfigure{release-bg}{.945}{}
-  \caption[Phát hành Blue-Green cho một service]{Phát hành Blue-Green cho một service: migration PreSync, Green chạy cạnh Blue và các nhánh promote hoặc abort. Nguồn: sơ đồ blogapp-architecture, khối ``GitOps / Release Blue-Green''.}
+  \caption[Phát hành Blue-Green cho một service]{Phát hành Blue-Green cho một service: migration PreSync, Green chạy cạnh Blue và các nhánh promote hoặc abort. \archsource{release-bg}{-- GitOps / Release Blue-Green}.}
   \label{fig:release-bg}
 \end{figure}
 
-Khối 01 là migration chạy trước. Ba Job Flyway gắn hook \texttt{PreSync}, mỗi Job dùng tài khoản migrator riêng, \texttt{backoffLimit} bằng 1 và thời hạn 600 giây. Job thất bại thì sync dừng, Rollout không đổi và Blue tiếp tục phục vụ. Vì Blue cũng chạy trên schema mới trong lúc chờ duyệt, migration phải tương thích ngược.
+\noindent\textbf{Khối 01. Cập nhật schema khi Blue đang phục vụ.} Argo CD chạy ba Job Flyway dưới dạng hook \texttt{PreSync}. Mỗi Job dùng tài khoản migrator riêng, \texttt{backoffLimit} bằng 1 và thời hạn 600 giây. Nếu một Job thất bại, quá trình đồng bộ dừng trước khi thay đổi Rollout. Blue tiếp tục nhận request nên phải đọc được cả schema đã áp dụng thành công trong đợt này.
 
-Khối 02 là Green chạy cạnh Blue. Mỗi Rollout có Service active (gắn hash Blue, nhận traffic từ Traefik) và Service \texttt{-preview} (gắn hash Green, chỉ gọi được trong cụm). Cấu hình rút gọn:
+\noindent\textbf{Khối 02. Tạo đường thử riêng cho Green.} Khi Pod template thay đổi, Rollouts tạo ReplicaSet mới có hash riêng. Với PostService, Gateway vẫn gọi \texttt{postservice} trỏ tới Blue. Controller cập nhật selector của \texttt{postservice-preview} để các request thử trong cụm đến Green. Hai tên Service giữ nguyên trong suốt quá trình. Đoạn cấu hình sau đặt việc chuyển phiên bản dưới quyền duyệt thủ công.
 
 \par\vspace{0.5\baselineskip}\noindent\begin{minipage}{\textwidth}
 \begin{verbatim}
@@ -102,29 +226,99 @@ blueGreen:
 \end{verbatim}
 \end{minipage}\par\vspace{0.5\baselineskip}
 
-Khối 03 là kiểm tra và chuyển traffic. Với bốn service Java, controller tạo một AnalysisRun~\cite{a:rollouts-analysis} truy vấn Prometheus ba lần cách nhau 30 giây, lấy giá trị nhỏ nhất của \texttt{up} trên các target mang hash Green và trả 0 khi không có target. Lọc theo hash là cốt lõi: nếu chỉ lọc theo service, target Blue khỏe có thể làm phép đo đạt khi Green chưa hề được scrape~\cite{c:bluegreen-analysis}. Với \texttt{failureLimit: 0}, một mẫu bằng 0 là controller tự abort, Green về 0 và active vẫn là Blue; sửa lỗi bằng revert qua pull request. Khi phân tích đạt, Rollout dừng ở \texttt{BlueGreenPause}; người được giao chạy smoke test qua Service preview (đăng ký, đăng nhập, đọc ghi bài viết và bình luận, JWT sai trả 401, xóa tài nguyên người khác trả 403) rồi bấm Promote trên Dashboard Rollouts sau Cloudflare Access. Service active đổi selector sang Green; Blue được giữ thêm 180 giây rồi về 0.
+\noindent\textbf{Khối 03. Quyết định có chuyển lưu lượng hay không.} Bốn dịch vụ Java dùng AnalysisRun trước khi chuyển phiên bản. Frontend Nginx được kiểm tra riêng và không dùng phép đo Actuator này.
+\begin{flowsteps}
+  \flowstepitem{Chọn đúng Pod Green} Controller truyền namespace, tên dịch vụ và hash của revision mới vào AnalysisRun~\cite{a:rollouts-analysis}. Sau 30 giây đầu, Prometheus được truy vấn ba lần, mỗi lần cách nhau 30 giây. Truy vấn chỉ lấy các đích \texttt{management} có đúng hash Green để tránh lấy nhầm kết quả tốt của Blue~\cite{c:bluegreen-analysis}.
+  \flowstepitem{Đọc từng mẫu} Truy vấn lấy giá trị nhỏ nhất của \texttt{up}. Chỉ khi tất cả đích khớp bộ lọc đều trả 1 thì mẫu mới đạt. Nếu không tìm thấy đích, \texttt{or vector(0)} trả 0. Nhóm đối chiếu danh sách target để phân biệt trường hợp thiếu đích với lỗi thu thập.
+  \flowstepitem{Dừng khi có mẫu lỗi} Với \texttt{failureLimit: 0}, chỉ một mẫu bằng 0 đã khiến controller hủy lần chuyển. Service active vẫn chọn Blue và Green được thu về 0. Nhóm hoàn nguyên thay đổi trong Git qua pull request để trạng thái mong muốn khớp với bản đang phục vụ.
+  \flowstepitem{Thử chức năng khi đủ ba mẫu} Rollout dừng ở \texttt{BlueGreenPause}. Người kiểm tra gọi Service preview để thử đăng ký, đăng nhập, đọc ghi bài viết và bình luận. Hai ca kiểm tra quyền phải trả 401 với JWT sai và 403 khi xóa dữ liệu người khác. Nếu kết quả không đạt, Blue tiếp tục nhận lưu lượng.
+  \flowstepitem{Chuyển và thu hồi} Người được phân quyền chọn Promote trên Rollouts Dashboard sau Cloudflare Access. Khi Green đủ số bản sao sẵn sàng, controller đổi selector của Service active sang hash Green. Nhóm kiểm tra các endpoint mới sau khi chuyển. Blue được giữ thêm 180 giây trước khi giảm về 0.
+\end{flowsteps}
+
+\evidence{G08}{Ba lần đo trước khi chuyển phiên bản Gateway}{AnalysisRun của Gateway revision 2 ghi nhận ba mẫu \texttt{revision-scrape-ready} liên tiếp bằng 1, cách nhau 30 giây.}
 
 \subsection{Lý do lựa chọn và quan hệ với HPA}
 
-Nhóm chọn Blue-Green vì chuyển traffic và hoàn nguyên đều chỉ là đổi selector, và Green được thử bằng request thật trong cụm trước khi người dùng thấy, điều rolling update không cho phép. Canary đòi chia traffic theo tỷ lệ và lượng traffic đủ lớn để đo, không hợp với môi trường dev ít người dùng. Cái giá là cụm phải chứa cả hai bản trong lúc phát hành; sự cố cạn kết nối MySQL (Mục~\ref{sec:lessons}) là minh họa trực tiếp.
+Môi trường dev có ít người dùng nên nếu chỉ chuyển một phần nhỏ lưu lượng sang bản mới theo chiến lược Canary, nhóm sẽ khó thu thập đủ mẫu để đánh giá. Với Blue-Green, nhóm có thể chủ động gửi request thử tới Green trong lúc Blue vẫn phục vụ người dùng. Khi Green đạt yêu cầu, Rollouts chuyển lưu lượng bằng cách đổi selector của Service.
 
-API Gateway là service duy nhất có HPA, nhắm vào chính Rollout của nó: 1 đến 2 replica, ngưỡng CPU 60\% so với request, cửa sổ ổn định khi giảm 180 giây~\cite{b:hpa-doc}. Gateway đặt \texttt{previewReplicaCount: 1} nên Green chỉ chạy một Pod khi chờ duyệt; lúc promote, Rollouts nâng Green lên đúng số replica HPA đang yêu cầu rồi mới đổi selector.
+Trong khoảng thời gian hai phiên bản cùng hoạt động, cả hai đều cần bộ nhớ, CPU và kết nối cơ sở dữ liệu. Nhóm đã gặp trường hợp MySQL hết kết nối trong lúc phát hành (Mục~\ref{sec:lessons}).
+
+Trong năm thành phần của BlogApp, chỉ Gateway dùng HPA. HPA duy trì từ một đến hai bản sao, với mục tiêu CPU bằng 60\% mức yêu cầu và cửa sổ ổn định 180 giây khi giảm tải~\cite{b:hpa-doc}. Nhờ cấu hình \texttt{previewReplicaCount: 1}, Green chỉ cần một Pod trong lúc chờ duyệt. Khi nhóm chọn Promote, Rollouts tăng số Pod Green đến mức HPA yêu cầu trước khi chuyển lưu lượng.
+
+\evidence{G07a}{Phiên bản đang phục vụ của blog-client}{Argo Rollouts hiển thị revision 3 của blog-client ở trạng thái ổn định. Đây là workload khác với Gateway ở \figref{dev-G08}.}
+
+\evidence{G09b}{Số bản sao theo phiên bản của blog-client}{ReplicaSet có hash \texttt{57cd9fd645} có một Pod sẵn sàng. Hai ReplicaSet cũ đều có số bản sao mong muốn và thực tế bằng 0.}
 
 \section{Quan sát hệ thống và cảnh báo}
 \label{sec:observability}
 
-Hệ thống quan sát chạy trong namespace \texttt{monitoring}, quản lý bằng các Application ở Mục~\ref{sec:argocd}~\cite{c:monitoring}. Hình~\ref{fig:monitoring} cho thấy ba đường tín hiệu hội tụ tại Grafana.
+Các công cụ giám sát chạy trong namespace \texttt{monitoring}, quản lý bằng các Application ở Mục~\ref{sec:argocd}~\cite{c:monitoring}. \figref{monitoring} cho thấy cách nhóm tra cứu số liệu, nhật ký và dấu vết request trên Grafana.
 
 \begin{figure}[htbp]
   \centering
   \archfigure{monitoring}{.94}{}
-  \caption[Metrics, log, trace và cảnh báo trên dev]{Ba đường metrics, log, trace hội tụ tại Grafana và đường cảnh báo Prometheus $\rightarrow$ Alertmanager $\rightarrow$ Slack. Nguồn: sơ đồ blogapp-architecture, khối ``Monitoring · metrics, log, trace, cảnh báo''.}
+  \caption[Metrics, log, trace và cảnh báo trên dev]{Ba đường metrics, log, trace hội tụ tại Grafana và đường cảnh báo Prometheus $\rightarrow$ Alertmanager $\rightarrow$ Slack. \archsource{monitoring}{-- Monitoring}.}
   \label{fig:monitoring}
 \end{figure}
 
-Prometheus của kube-prometheus-stack scrape mỗi 30 giây từ kubelet, node-exporter, kube-state-metrics và từ endpoint Actuator của gateway cùng ba backend qua PodMonitor, giữ nhãn hash Rollout mà AnalysisRun dựa vào; dữ liệu lưu ba ngày, tối đa 8~GB. Grafana Alloy chạy dạng DaemonSet, đọc log stdout đẩy vào Loki và nhận span OTLP từ OpenTelemetry Java Agent để chuyển tới Tempo; Loki và Tempo giữ dữ liệu 72 giờ trên EBS. Log ứng dụng in kèm \texttt{trace\_id}, nên Grafana liên kết hai chiều giữa log và trace; nhóm đã kiểm chứng với một request xóa bài viết đi qua gateway, PostService và xuống tới span JDBC.
+Một request đi qua Gateway có thể để lại ba loại dữ liệu. Các đường thu thập này chạy song song và gặp nhau khi tra cứu trên Grafana.
+\begin{description}
+\item[Metrics.] Mỗi 30 giây Prometheus thu thập số liệu từ kubelet, node-exporter, kube-state-metrics và các endpoint Actuator của Gateway cùng ba backend qua PodMonitor. Nhãn hash giúp AnalysisRun tách riêng Green. Prometheus lưu dữ liệu trong ba ngày với giới hạn 8~GB.
+\item[Log.] Ứng dụng ghi sự kiện ra stdout, kèm \texttt{trace\_id} khi có ngữ cảnh truy vết. Alloy chạy dưới dạng DaemonSet, đọc log trên Node và chuyển tới Loki. Nhóm lọc theo namespace, dịch vụ và khoảng thời gian để tìm request cần xem.
+\item[Trace.] OpenTelemetry Java Agent tạo span và gửi qua OTLP tới Alloy. Alloy chuyển span tới Tempo. Khi truy vấn theo mã truy vết lấy từ log, Grafana hiển thị thời gian và quan hệ giữa các lời gọi. Loki và Tempo giữ dữ liệu 72 giờ trên EBS.
+\end{description}
+Nhóm đã theo dõi một request xóa bài viết qua Gateway, PostService đến span JDBC. Với một lỗi HTTP, có thể đi theo chiều ngược lại từ log của Gateway để xác định dịch vụ cuối cùng đã nhận request.
 
-Ba quy tắc cảnh báo ứng dụng (mất metrics, tỷ lệ 5xx, độ trễ p95) và sáu quy tắc áp lực node được khai báo trong Git; bộ quy tắc ứng dụng được kiểm bằng 29 kịch bản \texttt{promtool} trong CI của kho GitOps. Alertmanager chỉ chuyển cảnh báo của namespace \texttt{blogapp-dev} tới Slack, gửi cả FIRING lẫn RESOLVED; URL webhook nằm trong Secret tạo ngoài Git~\cite{c:slack-alerts}. Nhóm chọn bộ Grafana thay vì ELK hay dịch vụ quản lý vì một giao diện tra cứu được cả ba loại tín hiệu theo cùng nhãn Kubernetes, đủ nhẹ cho hai worker nhỏ và không phát sinh phí ngoài.
+Với request đọc bài viết trong \figref{dev-H12}, nhóm lấy \texttt{trace\_id} từ log của Gateway để tìm ba span trên Tempo. Request đi qua Gateway và PostService trong 62,81~ms rồi trả HTTP~401. Mã truy vết cho phép đối chiếu đường đi của cả request bị từ chối.
+
+\evidence{H06}{Tổng quan dịch vụ trên Grafana}{Dashboard BlogApp trong cửa sổ bảy ngày hiển thị trạng thái bốn dịch vụ Java và các khoảng có lưu lượng HTTP.}
+
+\evidence{H12}{Đối chiếu log Loki với trace Tempo}{Grafana hiển thị log và trace của cùng một request GET. Hai khung dùng chung mã truy vết.}
+
+\FloatBarrier
+\subsection{Các quy tắc cảnh báo của Prometheus}
+
+Nhóm khai báo \href{https://github.com/Vinh5905/blog-gitops/blob/main/platform/manifests/dev/monitoring/blogapp-alerts.yaml}{ba quy tắc cho ứng dụng} và \href{https://github.com/Vinh5905/blog-gitops/blob/main/platform/manifests/dev/monitoring/node-pressure.yaml}{sáu quy tắc cho Node} trong repository GitOps. CI kiểm tra ba quy tắc ứng dụng bằng 29 kịch bản \texttt{promtool}. Trong Bảng~\ref{tab:alert-rules}, cột cuối cho biết điều kiện phải duy trì liên tục bao lâu trước khi cảnh báo chuyển sang FIRING.
+
+\begin{table}[H]
+\centering\small
+\caption{Ngưỡng cảnh báo ứng dụng và tài nguyên Node trên môi trường dev}
+\label{tab:alert-rules}
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.29\linewidth}>{\raggedright\arraybackslash}Xl@{}}
+\toprule
+\textbf{Tín hiệu} & \textbf{Điều kiện cảnh báo} & \textbf{Duy trì} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Ứng dụng}}\\
+Mất metrics & Không tìm thấy target của dịch vụ hoặc tất cả target đều không phản hồi thành công khi scrape. & 2 phút \\
+Lỗi HTTP 5xx & Tỷ lệ request trả mã 5xx vượt 5\% trong 5 phút gần nhất. & 2 phút \\
+Độ trễ HTTP & Độ trễ p95 vượt 1 giây trong 5 phút gần nhất. & 5 phút \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Node}}\\
+Bộ nhớ khả dụng & RAM khả dụng dưới 400~MiB. & 2 phút \\
+Memory stall & Tỷ lệ thời gian các tác vụ cùng bị đình trệ do thiếu bộ nhớ vượt 5\% trong 2 phút. & 1 phút \\
+I/O stall & Tỷ lệ thời gian các tác vụ cùng bị đình trệ do chờ I/O vượt 10\% trong 2 phút. & 1 phút \\
+Major page faults & Trung bình hơn 100 lần mỗi giây phải nạp trang bộ nhớ từ thiết bị lưu trữ trong 2 phút. & 2 phút \\
+CPU I/O wait & CPU dành trung bình hơn 15\% thời gian chờ I/O trong 2 phút. & 2 phút \\
+Container restart & Các container thuộc \texttt{blogapp-dev} trên cùng Node khởi động lại tổng cộng ít nhất 3 lần trong 5 phút. & Ngay \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Hai quy tắc HTTP chỉ xét dịch vụ có ít nhất 20 request trong cửa sổ 5 phút, sau khi loại các đường dẫn Actuator. Ví dụ, nếu tỷ lệ lỗi 5xx vượt 5\% trong cửa sổ này, Prometheus bắt đầu đếm thời gian chờ. Nếu tỷ lệ giảm xuống dưới ngưỡng trước khi đủ 2 phút, cảnh báo không chuyển sang FIRING.
+
+\clearpage
+\subsection{Luồng cảnh báo từ Prometheus qua Alertmanager đến Slack}
+
+Với quy tắc \texttt{BlogAppMetricsUnavailable}, thông báo trên Slack phản ánh quá trình Prometheus mất rồi khôi phục khả năng thu thập metrics của một dịch vụ.
+\begin{flowsteps}
+  \flowstepitem{Phát hiện tín hiệu} Prometheus đánh giá các quy tắc theo dịch vụ. Với cảnh báo mất metrics, điều kiện lỗi xuất hiện khi không còn đích nào thu thập thành công hoặc không tìm thấy đích.
+  \flowstepitem{Chờ xác nhận} Quy tắc chờ điều kiện kéo dài đủ hai phút trước khi chuyển sang FIRING. Nếu việc thu thập phục hồi trong thời gian chờ, sự cố ngắn đó không tạo thông báo FIRING.
+  \flowstepitem{Định tuyến tới Slack} Prometheus gửi cảnh báo FIRING tới Alertmanager. Với nhãn \texttt{namespace="blogapp-dev"}, Alertmanager chọn receiver \texttt{slack-dev} và gửi tên dịch vụ cùng môi trường tới kênh \texttt{\#blogapp-dev-alerts}. URL webhook nằm trong Secret tạo ngoài Git~\cite{c:slack-alerts}.
+  \flowstepitem{Đối chiếu phục hồi} Khi điều kiện lỗi chấm dứt, Alertmanager gửi RESOLVED. Nhóm đối chiếu tên cảnh báo, dịch vụ và namespace để xác định hai thông báo có thuộc cùng một sự cố hay không.
+\end{flowsteps}
+\figref{dev-D04} ở Chương~\ref{chap:evaluation} minh họa các thông báo trên Slack. Trong ảnh, cảnh báo FIRING của PostService và thông báo RESOLVED của CommentService thuộc hai dịch vụ khác nhau.
 
 % GHI CHÚ CHO ĐIỀU PHỐI:
 % - Không cần gói thêm. Còn 1 khối verbatim (7 dòng). Đã bỏ khối syncPolicy, thay bằng một đoạn văn.

@@ -3,18 +3,54 @@
 
 \section*{Kết quả đạt được}
 
-Đồ án đã đưa BlogApp từ trạng thái chạy cục bộ bằng Docker Compose lên một cụm Kubernetes tự quản trên AWS, vận hành theo mô hình GitOps, và đối chiếu được với từng mục đích đặt ra ở phần Mở đầu. Về hạ tầng, toàn bộ tài nguyên AWS được khai báo bằng Terraform theo ba lớp state tách biệt, cụm kubeadm được dựng lặp lại bằng Ansible qua kênh SSM, và hai nhóm worker theo hai Availability Zone được Cluster Autoscaler điều chỉnh. Về tích hợp và phân phối, mỗi thay đổi mã phải thỏa bảy điều kiện của cửa xuất bản (phân loại thay đổi, Gitleaks, kiểm thử backend, Sonar, kiểm thử frontend, Trivy mã nguồn và Trivy image) trước khi được đẩy lên registry; năm image ứng dụng được ký keyless, kèm SBOM và provenance, và phiên bản chạy trên cụm chỉ thay đổi qua một pull request ghim digest. Khi nghiệm thu, mười sáu Application Argo CD đều Synced và Healthy, phân tầng theo App-of-Apps và AppProject, với chính sách đồng bộ được chọn theo khả năng hoàn nguyên của từng thành phần.
+Nhóm đã triển khai thành công năm thành phần của BlogApp trên cụm Kubernetes của môi trường dev trên AWS. Qua đó, nhóm đã kết nối các bước dựng hạ tầng, phát hành ứng dụng và vận hành hệ thống trong cùng một quy trình.
 
-Về phát hành, năm dịch vụ chạy dưới dạng Rollout Blue-Green với migration Flyway chạy trước, AnalysisRun kiểm đúng revision Green và bước Promote thủ công. Cả hai nhánh của thiết kế đều đã được kiểm chứng trên dev: bốn service Java được promote thành công, và một revision lỗi bị controller tự hủy trước khi nhận traffic rồi được sửa bằng revert qua Git. Dưới tải k6 mười người dùng ảo trong mười lăm phút, HPA nâng Gateway lên hai bản và một lần chuyển revision diễn ra giữa lúc tải mà không có lỗi HTTP nào trên 24.257 request. Về vận hành, metrics, log và trace được liên kết theo trace ID trên Grafana; cảnh báo mất metrics đã được diễn tập thật tới Slack ở cả hai trạng thái FIRING và RESOLVED. Ba bài khôi phục đã thực hiện thành công: thay control plane từ bản sao lưu etcd mã hóa, phục hồi chọn lọc 1.000 dòng dữ liệu bằng RDS PITR và khôi phục volume EBS sang AZ khác. Đường truy cập được tách làm hai: người dùng đi qua Cloudflare WAF, còn dashboard quản trị chỉ mở qua Cloudflare Access có MFA và Tunnel.
+\medskip\noindent\textbf{Từ cấu hình Terraform đến một cụm Kubernetes.}
+Terraform tạo VPC, subnet, EC2, bộ cân bằng tải và RDS. Ansible đọc tag EC2 để xác định vai trò từng máy. Từ automation host, Ansible kết nối qua SSM, cài phần mềm, khởi tạo control plane bằng kubeadm và đưa các worker vào cụm. Sau khi cài Argo CD, nhóm khai báo Application gốc để Argo CD đọc cấu hình trong Git và triển khai các thành phần còn lại.
 
+\medskip\noindent\textbf{Từ một commit đến phiên bản chạy trong cụm.}
+GitHub Actions chạy kiểm thử, phân tích mã bằng Sonar và quét lỗ hổng bằng Trivy. Khi đạt yêu cầu, pipeline đẩy image lên GHCR, ký bằng Cosign và mở pull request cập nhật digest trong repository GitOps. Sau khi merge, Argo CD nhận webhook từ GitHub hoặc phát hiện commit qua polling, dựng manifest và đối chiếu với tài nguyên trong Kubernetes. Nhờ đó, nhóm có thể lần từ image đang chạy về đúng commit và kết quả CI tương ứng. Khi nghiệm thu, cả 16 Application đều ở trạng thái Synced và Healthy.
+
+\medskip\noindent\textbf{Kiểm tra phiên bản mới trước khi chuyển traffic.}
+Nhóm cấu hình Argo Rollouts để giữ Blue phục vụ người dùng trong lúc kiểm tra Green qua Service preview. Khi nhóm thử ngắt metrics của PostService trên Green, Argo Rollouts đã chặn phát hành ngay lần truy vấn Prometheus đầu tiên. Blue tiếp tục phục vụ trong lúc nhóm hoàn nguyên cấu hình qua Git. Ở lần chuyển phiên bản Gateway dưới tải, k6 ghi nhận 24.257 request trong 15 phút và không có lỗi HTTP. HPA tăng số Pod Gateway từ một lên hai rồi giảm về một khi tải ổn định.
+
+\medskip\noindent\textbf{Theo dõi request và khôi phục hệ thống.}
+Nhóm dùng cùng một Trace ID để đối chiếu đường đi của request trong Tempo với log từng dịch vụ trong Loki qua Grafana. Alertmanager gửi cảnh báo qua Slack khi Prometheus mất metrics. Nhóm cũng đã thay control plane, khôi phục có chọn lọc 1.000 dòng dữ liệu trên RDS và đọc lại dữ liệu Grafana từ bản sao EBS ở AZ khác.
+
+\clearpage
 \section*{Hạn chế}
 
-Các kết quả trên chỉ có giá trị trong phạm vi môi trường dev và tại thời điểm đo. Hạn chế lớn nhất là tính sẵn sàng: cụm chỉ có một control plane kiêm etcd, ba database logic dùng chung một RDS instance, và nhiều workload chỉ có một replica với volume EBS gắn cố định vào một AZ; do đó hệ thống chưa thể được gọi là có tính sẵn sàng cao. Thứ hai, hai tầng co giãn mới được chứng minh riêng lẻ; chuỗi HPA tăng replica, Pod Pending vì thiếu tài nguyên, Cluster Autoscaler tăng worker trong cùng một lần thử vẫn chưa được quan sát. Thứ ba, các bài diễn tập phục hồi chưa ghi đủ mốc thời gian để tính RTO và RPO toàn trình, nên báo cáo không công bố hai chỉ số này. Thứ tư, chưa có số liệu chi phí AWS thực tế theo kỳ tính phí. Cuối cùng, một số lớp bảo vệ còn dừng ở mức pipeline: cụm chưa xác minh chữ ký image tại admission, namespace ứng dụng chưa có NetworkPolicy. Việc triển khai Staging và Prod cùng quy trình phát hành liên môi trường còn nằm ngoài phạm vi đã kiểm chứng.
+\begin{itemize}
+  \item \textbf{Phạm vi triển khai.} BlogApp hiện chỉ chạy trên cụm dev tại Region Singapore (\texttt{ap-southeast-1}). Nhóm chưa triển khai cụm staging, cụm production hay hệ thống dự phòng ở Region thứ hai.
+  \item \textbf{Kết nối mạng.} Các private subnet ở hai AZ dùng chung một NAT Gateway. Nếu AZ đặt NAT Gateway gặp sự cố, worker ở AZ còn lại cũng có thể mất đường ra Internet qua NAT.
+  \item \textbf{Khả năng dự phòng.} Control plane và etcd cùng chạy trên một máy EC2. Ba cơ sở dữ liệu dùng chung một RDS instance ở chế độ Single-AZ. Một số dịch vụ chỉ có một Pod và các volume EBS vẫn gắn với từng AZ.
+  \item \textbf{Kiểm soát workload.} Quy trình xác minh chữ ký image hiện dừng ở CI. Cụm chưa kiểm tra chữ ký khi tiếp nhận workload và namespace ứng dụng chưa có NetworkPolicy giới hạn kết nối giữa các Pod.
+\end{itemize}
 
 \section*{Hướng phát triển}
 
-Hướng phát triển được sắp theo mức độ ưu tiên đã ghi trong lộ trình production của nhóm~\cite{a:prod-readiness}. Ưu tiên cao nhất là loại bỏ các điểm lỗi đơn: đánh giá control plane được quản lý hoặc cụm etcd nhiều thành viên có quorum, chuyển RDS sang Multi-AZ kèm ngân sách kết nối cho lúc Blue và Green cùng chạy, bổ sung nhiều replica, topology spread và PodDisruptionBudget cho dịch vụ không trạng thái. Song song với đó là tách quyền lưu và quyền khôi phục bản sao lưu, bảo quản khóa ở nơi độc lập, rồi diễn tập lại với đầy đủ mốc thời gian để đo RTO và RPO so với mục tiêu đã duyệt. Ở lớp bảo mật, nhóm dự kiến bật xác minh chữ ký cosign ở tầng admission và thêm NetworkPolicy mặc định từ chối cho namespace ứng dụng. Ở lớp phát hành, bước tiếp theo là dựng môi trường staging với tài khoản, state, bí mật và quyền phê duyệt riêng, chuyển cùng một digest đã duyệt từ dev qua staging tới production. Cuối cùng, cần một bài thử tải lớn hơn để quan sát trọn chuỗi co giãn hai tầng, kết hợp đo chi phí thực tế để cân đối giữa dung lượng dự phòng và ngân sách.
+Theo kế hoạch ban đầu, mỗi bản phát hành sẽ đi qua ba môi trường. Sau khi hoàn thành dev, nhóm dự kiến dùng lại các module Terraform và playbook Ansible để dựng thêm hai cụm Kubernetes độc lập theo lộ trình của đồ án~\cite{a:prod-readiness}. Mỗi môi trường sẽ có tài khoản AWS, VPC, Terraform state, Secret, cơ sở dữ liệu và quyền phê duyệt riêng.
 
-% GHI CHÚ CHO ĐIỀU PHỐI:
-% - "bảy điều kiện" = 7 điều kiện của job publish-images (ci-changes, gitleaks, backend gate, sonar gate, frontend gate, trivy source, trivy images).
-% - Hạn chế theo HUONG-DAN mục "Chưa có"; hướng phát triển theo blog-infra/docs/production-readiness.md (P0/P1).
+\subsection*{Staging để diễn tập một lần phát hành}
+
+Ở dev, nhóm có thể thay đổi cấu hình từng dịch vụ và thử ngay trên dữ liệu thử nghiệm. Ở staging, nhóm dự kiến triển khai đồng thời các phiên bản sẽ đi cùng nhau trong đợt phát hành. Cụm này sẽ dùng cùng cách phân bố Pod, định tuyến qua Gateway, cấu hình giám sát và trình tự chạy Flyway như production, với quy mô nhỏ hơn và dữ liệu mô phỏng.
+
+Chẳng hạn, khi PostService cần thêm một cột trong bảng bài viết, nhóm sẽ chạy migration trên staging trong lúc Blue vẫn phục vụ. Nhóm sẽ dùng Blue đọc bài cũ, dùng Green tạo bài mới rồi chuyển traffic về Blue để kiểm tra khả năng đọc lại dữ liệu. Nếu Blue gặp lỗi sau migration, nhóm sẽ điều chỉnh cách thay đổi schema và thử lại trước khi duyệt bản phát hành.
+
+\clearpage
+\subsection*{Production để phục vụ người dùng}
+
+Nhóm dự kiến bố trí ba máy control plane trên ba AZ, mỗi máy chạy một thành viên etcd. Khi một máy ngừng hoạt động, hai thành viên còn lại vẫn đủ số phiếu để cập nhật trạng thái cụm. Mỗi AZ sẽ có NAT Gateway riêng và các private subnet sẽ dùng NAT Gateway cùng AZ. RDS sẽ chuyển sang Multi-AZ để có máy dự phòng khi instance chính gặp sự cố.
+
+Với Gateway và các dịch vụ backend, nhóm dự kiến duy trì ít nhất hai Pod trên các worker khác nhau, phân tán Pod theo AZ và dùng PodDisruptionBudget để giới hạn số Pod có thể bị gián đoạn khi bảo trì. Cụm sẽ kiểm tra chữ ký Cosign trước khi chấp nhận workload. NetworkPolicy sẽ giới hạn các kết nối theo luồng truy cập đã thiết kế.
+
+\subsection*{Luồng phát hành từ dev qua staging đến production}
+
+Nhóm dự kiến cài Argo CD riêng trên từng cụm. Mỗi Argo CD theo dõi thư mục cấu hình của môi trường mình trong repository GitOps. Các cụm cùng tải image từ GHCR theo digest đã duyệt. Việc chuyển phiên bản giữa các môi trường diễn ra qua pull request trong Git.
+
+\begin{flowsteps}
+  \flowstepitem{Xác nhận phiên bản ở dev} GitHub Actions build và ký image một lần. Sau khi Argo CD triển khai lên dev, nhóm kiểm tra đăng nhập, đăng bài và bình luận. Nhóm lưu mã commit cùng danh sách digest của năm image ứng dụng và ba image migration để xác định chính xác bản phát hành.
+  \flowstepitem{Chuyển sang staging} Pull request tiếp theo cập nhật các digest đã đạt ở dev vào cấu hình staging. Tên miền, Secret và địa chỉ RDS vẫn lấy từ staging. Sau khi merge, Argo CD của cụm này đồng bộ phiên bản mới. Nhóm kiểm tra toàn bộ luồng nghiệp vụ, chạy thử tải với k6 và diễn tập hoàn nguyên.
+  \flowstepitem{Phê duyệt cho production} Nhóm đính kèm kết quả kiểm tra staging vào pull request của production. Sau khi được duyệt và merge, Argo CD triển khai phiên bản đã kiểm tra. Argo Rollouts giữ traffic trên Blue cho đến khi Green vượt qua bước phân tích metrics, kiểm tra API preview và được duyệt chuyển traffic.
+  \flowstepitem{Xử lý khi phát hành gặp lỗi} Nếu Green lỗi trước khi chuyển traffic, nhóm dừng đợt phát hành và giữ Blue. Nếu lỗi xuất hiện sau khi chuyển, nhóm đưa traffic về Blue khi bản này còn sẵn sàng và tương thích với schema hiện tại, sau đó hoàn nguyên digest trong Git. Việc hoàn nguyên image giữ nguyên các thay đổi dữ liệu mà Flyway đã thực hiện.
+\end{flowsteps}

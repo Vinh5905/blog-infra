@@ -3,33 +3,38 @@
 \section{Sơ đồ tổng quan}
 \label{sec:arch-overview}
 
-Hình~\ref{fig:overview} chia hệ thống thành sáu khối đánh số. Nét liền là luồng dữ liệu hoặc traffic; nét đứt là quan hệ điều khiển, tra cứu hoặc quản lý.
+\figref{overview} mô tả kiến trúc BlogApp trên AWS. Nét liền thể hiện đường đi của dữ liệu, còn nét đứt thể hiện hoạt động điều khiển và quản lý. Các khối trong sơ đồ liên kết với nhau qua những luồng sau.
 
-\begin{sidewaysfigure}
+\begin{figure}[!t]
   \centering
-  \includegraphics[width=\linewidth,height=14.6cm,keepaspectratio]{graphics/arch/overview.png}
-  \caption[Sơ đồ tổng quan kiến trúc BlogApp dev]{Sơ đồ tổng quan kiến trúc BlogApp trên môi trường dev. Nguồn: sơ đồ blogapp-architecture, khối ``Tổng quan BlogApp''.}
+  \includegraphics[width=\linewidth]{graphics/arch/overview.png}
+  \caption[Sơ đồ tổng quan kiến trúc BlogApp dev]{Sơ đồ tổng quan kiến trúc BlogApp trên môi trường dev. \archsource{overview}{-- Tổng quan BlogApp}.}
   \label{fig:overview}
-\end{sidewaysfigure}
+\end{figure}
 
-Khối 01 là chuỗi từ mã nguồn tới GitOps: GitHub Actions kiểm thử, quét chất lượng và bảo mật, build image, đẩy lên GHCR, ký rồi mở pull request ghim digest vào kho GitOps; Argo CD trong cụm kéo thay đổi về (Chương~4). Khối 03 là phần dựng hạ tầng bằng Terraform và Ansible (Chương~3). Khối 04 là môi trường AWS dev tại Singapore: một VPC trải hai AZ với ba tầng subnet, cùng các dịch vụ hỗ trợ như S3 lưu state và bản sao lưu etcd, Route~53 private zone, automation host và hệ thống quan sát. Ba khối còn lại là đường vào: khối 02 cho người dùng qua Cloudflare tới ALB, khối 05 cho quản trị viên qua Cloudflare Access, khối 06 tóm tắt lớp bảo vệ ứng dụng công khai.
+\begin{description}
+\item[Hạ tầng AWS.] Terraform tạo VPC, các máy EC2, bộ cân bằng tải và RDS. Từ automation host, Ansible kết nối đến các máy qua SSM, khởi tạo control plane và đưa worker vào cụm Kubernetes.
+\item[CI và kho image.] Khi mã nguồn thay đổi, GitHub Actions chạy kiểm thử, quét bảo mật rồi đóng gói ứng dụng. Sau khi đẩy image lên GHCR và xác minh chữ ký, quy trình CI mở pull request cập nhật digest trong kho GitOps.
+\item[CD trong Kubernetes.] Sau khi pull request được gộp, Argo CD đọc cấu hình mới từ Git và đồng bộ vào cụm. Argo Rollouts chạy phiên bản mới song song với phiên bản hiện tại. Sau khi kiểm tra và phê duyệt, Service active chuyển sang các Pod mới.
+\item[Cloudflare và luồng request.] Trình duyệt gửi request HTTPS đến Cloudflare. Sau khi qua WAF và các quy tắc giới hạn tần suất, request cần xử lý tại cụm được chuyển đến ALB rồi tới Traefik.
+\item[Ứng dụng trong Kubernetes.] Traefik chuyển request tải giao diện đến blog-client và request có tiền tố \texttt{/api} đến API Gateway. Gateway chọn dịch vụ xử lý tài khoản, bài viết hoặc bình luận. Dịch vụ truy vấn database tương ứng trên RDS rồi trả response về trình duyệt.
+\item[Quản trị và giám sát.] Quản trị viên xác thực qua Cloudflare Access để mở Grafana, Argo CD hoặc Rollouts Dashboard qua Tunnel. Trong cụm, Prometheus thu thập metrics, còn Alloy chuyển log tới Loki và trace tới Tempo để nhóm tra cứu trên Grafana.
+\end{description}
 
-Điểm then chốt của sơ đồ là \emph{không có mũi tên nào từ CI đi thẳng vào cụm} và \emph{không có cổng quản trị nào của cụm mở ra Internet}. GitHub Actions chỉ ghi vào GHCR và kho GitOps; API server chỉ nghe sau NLB nội bộ; dashboard chỉ đi qua Tunnel do chính cụm kết nối ra ngoài.
-
-\section{Ba kho mã và nguyên tắc mỗi tài nguyên một chủ}
+\section{Phân chia trách nhiệm giữa ba repository}
 \label{sec:arch-repos}
 
-Hệ thống được quản lý bằng ba kho theo nguyên tắc \emph{mỗi tài nguyên có đúng một chủ sở hữu}: mỗi đối tượng, từ subnet AWS tới số replica của một Pod, chỉ được một công cụ ghi và chỉ thay đổi qua một kho~\cite{a:kien-truc}. Bảng~\ref{tab:repos} tóm tắt phạm vi từng kho.
+Khi nhiều công cụ cùng quản lý một tài nguyên, thay đổi của công cụ này có thể bị công cụ khác ghi đè. Để tránh tình trạng đó, nhóm xác định rõ kho nào lưu cấu hình và công cụ nào được phép thay đổi từng thuộc tính~\cite{a:kien-truc}. Bảng~\ref{tab:repos} tóm tắt cách phân chia này.
 
 \begin{table}[htbp]
 \centering
-\caption{Phạm vi sở hữu của ba kho mã}
+\caption{Phạm vi quản lý của từng kho mã}
 \label{tab:repos}
 \small
 \renewcommand{\arraystretch}{1.25}
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.28cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Kho} & \textbf{Sở hữu} & \textbf{Không sở hữu} \\
+\textbf{Kho} & \textbf{Phụ trách} & \textbf{Ngoài phạm vi} \\
 \midrule
 \texttt{blog\_app\_microservices} & Mã năm thành phần, migration Flyway, CI, image và bằng chứng phát hành & Cấu hình triển khai, quyền vào cụm \\
 \texttt{blog-infra} & Tài nguyên AWS (Terraform), dựng cụm và vòng đời node (Ansible), bootstrap Argo CD & Workload sau bootstrap \\
@@ -38,78 +43,212 @@ Hệ thống được quản lý bằng ba kho theo nguyên tắc \emph{mỗi t�
 \end{tabularx}
 \end{table}
 
-Ranh giới kho đồng thời là ranh giới quyền. Kho ứng dụng chỉ được mở pull request vào tệp phiên bản phát hành của kho GitOps, nơi mọi image được ghim bằng digest nên image đã kiểm thử chính là image chạy trên cụm. Kho hạ tầng dừng ở việc dựng Argo CD và Application gốc; từ đó mọi thành phần platform do kho GitOps khai báo. Khi hai bộ điều khiển cùng tác động một đối tượng, ranh giới được chia theo trường: Terraform quản lý min, max của Auto Scaling Group nhưng bỏ qua desired capacity để Cluster Autoscaler điều chỉnh; Argo CD bỏ qua trường replicas của Gateway để HPA quản lý.
+Chẳng hạn, quy trình CI ở kho ứng dụng được phép đề xuất digest mới qua pull request vào kho GitOps. Sau khi nhóm duyệt, Argo CD triển khai đúng image đã qua kiểm tra. Kho hạ tầng phụ trách cài đặt Argo CD và tạo Application gốc. Từ đó, nhóm quản lý các thành phần nền tảng qua kho GitOps.
 
-\section{Mạng AWS và hai đường vào hệ thống}
+Với Auto Scaling Group, Terraform đặt số máy tối thiểu và tối đa, còn Cluster Autoscaler điều chỉnh số máy cần chạy trong khoảng đó. Tương tự, Argo CD dành quyền điều chỉnh số bản sao của Gateway cho HPA.
+
+\section{Kiến trúc mạng AWS và các luồng truy cập}
 \label{sec:arch-network}
 
-\subsection{Phân tầng mạng}
+\subsection{Phân bố subnet theo Availability Zone}
 
-VPC dev trải hai AZ 1a và 1b, mỗi AZ có ba loại subnet với mức phơi nhiễm giảm dần. Subnet public chứa ALB và NAT Gateway. Subnet private chứa control plane, worker và automation host, ra Internet qua NAT nhưng không nhận kết nối mới từ ngoài. Subnet DB chứa RDS MySQL và không có tuyến ra Internet. Cụm gồm một control plane ở 1a và hai Auto Scaling Group worker, mỗi nhóm gắn một AZ, min 1 và max 2 máy. ASG được tách theo AZ vì volume EBS chỉ gắn được vào máy cùng AZ, nên Cluster Autoscaler cần biết chính xác AZ của nhóm nó tăng (Chương~3).
+VPC của môi trường dev nằm tại Region Singapore (\texttt{ap-southeast-1}) và trải trên hai Availability Zone (AZ) là \texttt{ap-southeast-1a} và \texttt{ap-southeast-1b}. Mỗi AZ có ba loại subnet.
+\begin{description}
+\item[Public subnet.] ALB nhận kết nối HTTPS từ Cloudflare qua hai public subnet. NAT Gateway đặt tại \texttt{ap-southeast-1a} và phục vụ cả hai AZ.
+\item[Private subnet.] Control plane, worker và automation host kết nối ra Internet qua NAT Gateway để tải phần mềm và image. Các máy này không nhận kết nối trực tiếp từ Internet.
+\item[DB subnet.] Hai subnet dành cho RDS MySQL tạo thành DB subnet group. Bảng định tuyến của các subnet này không có tuyến ra Internet.
+\end{description}
 
-Hai lựa chọn tiết kiệm được chấp nhận có ý thức: một NAT Gateway dùng chung ở 1a và một control plane kiêm etcd. Cả hai là điểm lỗi đơn và nằm trong danh sách giới hạn P0 trước khi lên production~\cite{a:prod-readiness}.
+Control plane đặt tại \texttt{ap-southeast-1a}. Mỗi vùng có một Auto Scaling Group quản lý từ một đến hai worker. Vì volume EBS chỉ gắn được vào máy cùng vùng, việc tách nhóm giúp Cluster Autoscaler bổ sung máy đúng nơi Pod cần sử dụng dữ liệu.
 
-\subsection{Đường vào của người dùng}
+Môi trường dev dùng chung một NAT Gateway và chạy etcd trên control plane duy nhất. Cả hai thành phần đều chưa có bản dự phòng tự động~\cite{a:prod-readiness}.
 
-Người dùng truy cập \texttt{blogapp-dev.todicode.tech}. Bản ghi được Cloudflare proxy nên trình duyệt kết nối tới edge Cloudflare; request qua WAF, giới hạn tần suất và cache rồi được chuyển bằng HTTPS tới ALB. ALB dùng chứng chỉ ACM, chỉ nhận kết nối từ dải IP của Cloudflare, kết thúc TLS và chuyển tới NodePort của Traefik trên các worker trong target group~\cite{a:cf-security-dev}. ALB do Terraform quản lý còn Traefik định tuyến trong cụm, thay vì dùng AWS Load Balancer Controller, để tách vòng đời tài nguyên AWS khỏi quy tắc định tuyến thay đổi qua Git.
+\evidence{B01map}{Bản đồ mạng VPC của môi trường dev}{Resource map của VPC thể hiện quan hệ giữa các subnet, bảng định tuyến và các kết nối mạng trên AWS.}
 
-\subsection{Đường vào của quản trị viên}
+\subsection{Luồng request từ trình duyệt qua Cloudflare đến Traefik}
 
-Quản trị viên có ba nhu cầu, mỗi nhu cầu một đường riêng. \textbf{Dashboard} Argo CD, Grafana và Rollouts đi qua Cloudflare Access và Tunnel (Mục~\ref{sec:arch-edge-access}). \textbf{Kubernetes API} nằm sau một NLB nội bộ chỉ chuyển tiếp TCP 6443, không kết thúc TLS; tên miền API phân giải qua Route~53 private zone, và người vận hành vào VPC bằng phiên SSM tới automation host để chạy Ansible hoặc kubectl. NLB giữ địa chỉ API ổn định khi control plane bị thay trong diễn tập phục hồi. \textbf{Webhook GitHub} đi qua cùng Tunnel trên hostname riêng, chỉ khớp \texttt{/api/webhook}, để Argo CD làm mới ngay khi kho GitOps có commit thay vì chờ polling.
+Khi người dùng mở \texttt{blogapp-dev.todicode.tech}, trình duyệt thiết lập kết nối HTTPS với Cloudflare. Một request không được phục vụ từ cache sẽ đi qua các bước sau.
+\begin{flowsteps}
+  \flowstepitem{Kết nối tới Cloudflare} Do bản ghi DNS bật proxy, trình duyệt thiết lập HTTPS với edge. Cloudflare áp dụng quy tắc bảo vệ và kiểm tra cache. Nếu tệp tĩnh còn hiệu lực trong cache, edge có thể trả ngay cho trình duyệt.
+  \flowstepitem{Chuyển tới ALB} Với request cần tới máy chủ gốc, Cloudflare mở kết nối HTTPS tới ALB. Security group giới hạn nguồn theo dải IP Cloudflare. Listener HTTPS sử dụng chứng chỉ ACM và kết thúc phiên TLS này~\cite{a:cf-security-dev}.
+  \flowstepitem{Chọn đích Traefik} ALB chọn một worker có target ở trạng thái Healthy trong target group và chuyển request tới NodePort 30080. Traefik đối chiếu tên miền và đường dẫn với Ingress để chọn Service. Khâu này quyết định request đi tới giao diện hay API.
+\end{flowsteps}
+Terraform quản lý ALB và target group. Quy tắc định tuyến trong cụm thuộc GitOps, nên khi đổi đường dẫn API nhóm chỉ cần sửa Ingress nếu cổng nhận của Traefik vẫn giữ nguyên.
 
-\section{Luồng request tới Pod}
+\evidence{E02}{Các đích Traefik của ALB}{ALB ghi nhận ba đích Traefik ở trạng thái Healthy trên cổng 30080, phân bố tại hai vùng sẵn sàng.}
+
+\subsection{Luồng truy cập dashboard, Kubernetes API và webhook}
+
+Các dashboard, Kubernetes API và webhook GitHub sử dụng ba luồng truy cập riêng.
+\begin{description}
+\item[Dashboard.] Trình duyệt vào Argo CD, Grafana hoặc Rollouts qua Cloudflare Access và Tunnel. Mục~\ref{sec:arch-edge-access} trình bày các lần kiểm tra danh tính.
+\item[Kubernetes API.] Các lệnh kubectl và Ansible chạy trên automation host qua phiên SSM. Route~53 trong VPC phân giải tên API tới NLB nội bộ. NLB chuyển tiếp TCP 6443 tới API server, nơi kết thúc TLS. Khi thay control plane, nhóm đổi đích của NLB và giữ nguyên tên API cho các máy khách.
+\item[Webhook.] GitHub gửi sự kiện tới hostname riêng của Tunnel. Chỉ đường dẫn \texttt{/api/webhook} được chuyển tới Argo CD để yêu cầu làm mới trạng thái kho GitOps.
+\end{description}
+
+\section{Luồng request trong Kubernetes từ Traefik đến RDS}
 \label{sec:arch-request}
 
-Hình~\ref{fig:blogapp-pods} theo dõi người dùng đã đăng nhập mở trang chủ. Sơ đồ đọc từ trái sang phải: trình duyệt và Traefik, các Pod trong namespace \texttt{blogapp-dev}, rồi RDS; nét đứt là chiều trả về.
+Khi người dùng đã đăng nhập mở trang chủ, trình duyệt tải giao diện rồi gọi API để lấy danh sách bài viết. Hai request này dùng cùng tên miền nhưng được Traefik chuyển đến hai Service khác nhau (\figref{blogapp-pods}).
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{graphics/arch/blogapp-pods.png}
-  \caption[Luồng request từ trình duyệt tới Pod và RDS]{Luồng request khi người dùng mở trang chủ và tải danh sách bài viết. Nguồn: sơ đồ blogapp-architecture, khối ``BlogApp Pods''.}
+  \caption[Luồng request từ trình duyệt tới Pod và RDS]{Đường đi của request khi người dùng mở trang chủ và tải danh sách bài viết. \archsource{blogapp-pods}{-- BlogApp Pods}.}
   \label{fig:blogapp-pods}
 \end{figure}
 
-Ở bước 01, \texttt{GET /} qua Cloudflare và ALB tới Traefik, được chuyển tới Pod \texttt{blog-client} nơi Nginx trả về ứng dụng React. Ở bước 02, React gọi \texttt{/api/post/getAllPosts} trên cùng tên miền; Traefik chuyển tiền tố \texttt{/api} tới API Gateway, Gateway định tuyến \texttt{/api/auth}, \texttt{/api/post}, \texttt{/api/comment} tới Service ClusterIP của ba dịch vụ. Service này là Service \emph{active} của Rollout nên Gateway luôn gọi đúng phiên bản đang phục vụ trong Blue-Green. Mỗi dịch vụ tự xác thực JWT (token sai trả 401) và truy vấn cơ sở dữ liệu riêng trên RDS qua TLS. Ở bước 03, React nhận danh sách bài viết và vẽ lại trang.
+\medskip\par\noindent\textbf{Khối 01. Trình duyệt tải giao diện.} Traefik chuyển \texttt{GET /} tới Service active của \texttt{blog-client}. Nginx trong Pod trả HTML. Trình duyệt tải và chạy mã React. Đến đây giao diện đã có thể khởi tạo nhưng chưa có danh sách bài viết.
+\medskip\par\noindent\textbf{Khối 02. React gọi API lấy danh sách bài viết.}
+\begin{flowsteps}
+  \flowstepitem{Gửi request kèm JWT} Hàm \texttt{getAllPosts()} lấy JWT của phiên đăng nhập, đặt vào header \texttt{Authorization} theo dạng Bearer và gửi \texttt{GET /api/post/getAllPosts} trên cùng tên miền.
+  \flowstepitem{Chọn dịch vụ} Traefik nhận ra tiền tố \texttt{/api} và chuyển request tới API Gateway. Gateway chọn PostService theo \texttt{/api/post}. Hai tiền tố \texttt{/api/auth} và \texttt{/api/comment} lần lượt dẫn tới UserAuthService và CommentService.
+  \flowstepitem{Chọn phiên bản} Gateway gọi tên DNS của Service active. Selector của Service giới hạn các Pod theo phiên bản đang phục vụ. Bản Green đang thử qua Service preview chưa nhận request này.
+  \flowstepitem{Kiểm tra quyền truy cập} PostService xác thực JWT trước khi xử lý request đọc. Thiếu token hoặc token không hợp lệ dẫn tới HTTP~401. Nếu phản hồi 401 ứng với đúng token đang dùng, React xóa phiên đã hết hạn. Cách kiểm tra này tránh xóa nhầm phiên mới khi phản hồi cũ về muộn.
+  \flowstepitem{Đọc dữ liệu} Với JWT hợp lệ, controller gọi lớp dịch vụ để truy vấn cơ sở dữ liệu của PostService trên RDS qua TLS. Repository sắp bài theo thời điểm tạo giảm dần, rồi theo mã bài giảm dần khi hai thời điểm trùng nhau.
+\end{flowsteps}
+\noindent\textbf{Khối 03. Kết quả trở về trình duyệt.} Controller chuyển từng bản ghi thành \texttt{PostDTO} và trả danh sách dưới dạng JSON. Phản hồi đi qua Gateway, Traefik, ALB và Cloudflare về trình duyệt. React cập nhật danh sách mà không tải lại toàn bộ trang.
 
-Luồng này phản ánh hai quyết định. Thứ nhất, nhóm loại bỏ Eureka và Spring Cloud Config Server của mã gốc, dùng Service DNS và ConfigMap/Secret của Kubernetes, bớt hai thành phần trung gian và để cấu hình đi cùng bản phát hành trong Git~\cite{a:kien-truc}. Thứ hai, mỗi dịch vụ có cơ sở dữ liệu logic riêng với hai tài khoản: tài khoản dịch vụ chỉ đọc ghi dữ liệu, tài khoản migrator đổi schema và chỉ Job migration dùng. Ba cơ sở dữ liệu vẫn chung một instance RDS nên chưa tách miền lỗi vật lý. Namespace \texttt{blogapp-dev} cũng chưa có NetworkPolicy; kiểm soát hiện có là JWT tại từng dịch vụ và security group của RDS.
+\medskip\par\noindent\textbf{Khám phá dịch vụ.} Nhóm loại bỏ Eureka và Spring Cloud Config Server của mã gốc, dùng Service DNS và ConfigMap/Secret của Kubernetes, bớt hai thành phần trung gian và để cấu hình đi cùng bản phát hành trong Git~\cite{a:kien-truc}.
 
-\section{Bảo vệ biên với Cloudflare}
+\clearpage
+\subsection{Giao diện BlogApp và ba dịch vụ backend}
+
+Khi truy cập \href{https://blogapp-dev.todicode.tech/}{BlogApp} lần đầu, người dùng thấy trang giới thiệu với hai lựa chọn đăng ký và đăng nhập (\figref{ui-home}). React hiển thị các màn hình trong trình duyệt. Khi người dùng thao tác, React gửi request qua API Gateway đến dịch vụ phụ trách tài khoản, bài viết hoặc bình luận.
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=\linewidth]{graphics/blogapp/home.png}
+  \caption[Trang chủ BlogApp trước khi đăng nhập]{Trang chủ BlogApp trước khi đăng nhập. Nguồn: \href{https://blogapp-dev.todicode.tech/}{BlogApp dev}.}
+  \label{fig:ui-home}
+\end{figure}
+
+\noindent\begin{minipage}[c]{.46\linewidth}
+\includegraphics[width=\linewidth]{graphics/blogapp/login.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{.50\linewidth}
+\raggedright
+\textbf{Đăng nhập với UserAuthService}\par\medskip
+Khi người dùng chọn \textit{Login} ở trang chủ, React mở biểu mẫu trong \figref{ui-login}. Sau khi người dùng nhập tên tài khoản và mật khẩu rồi nhấn \textit{Login}, trình duyệt gửi request \texttt{POST /api/auth/login}.\par\medskip
+API Gateway chuyển request đến UserAuthService. Nếu thông tin hợp lệ, dịch vụ trả về JWT. Trình duyệt gửi kèm token này khi người dùng đăng bài hoặc bình luận.
+\end{minipage}
+\captionof{figure}[Đăng nhập qua UserAuthService]{Biểu mẫu đăng nhập. Nguồn: \href{https://blogapp-dev.todicode.tech/login}{BlogApp dev, trang đăng nhập}.}
+\label{fig:ui-login}
+
+\clearpage
+\noindent
+\begin{minipage}[c]{.49\linewidth}
+\includegraphics[width=\linewidth]{graphics/blogapp/write.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{.47\linewidth}
+\raggedright
+\textbf{Đăng bài với PostService}\par\medskip
+Trong màn hình \textit{New post} (\figref{ui-write}), người dùng nhập tiêu đề và nội dung rồi chọn \textit{Publish post}. React gửi hai trường này qua API Gateway bằng request \texttt{POST /api/post/createPost}.\par\medskip
+PostService xác thực JWT, lưu bài viết vào \texttt{postdb} rồi trả về thông tin bài vừa tạo. React dùng mã bài viết trong phản hồi để mở trang chi tiết tại đường dẫn \texttt{/posts/\{id\}}.
+\end{minipage}
+\captionof{figure}[Đăng bài qua PostService]{Màn hình soạn bài. Nguồn: \href{https://blogapp-dev.todicode.tech/write}{BlogApp dev, trang viết bài}.}
+\label{fig:ui-write}
+
+\vspace{1.5em}
+\noindent
+\begin{minipage}[c]{.49\linewidth}
+\includegraphics[width=\linewidth]{graphics/blogapp/article.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{.47\linewidth}
+\raggedright
+\textbf{Thảo luận với CommentService}\par\medskip
+Trang chi tiết trong \figref{ui-article} kết hợp dữ liệu từ hai dịch vụ. PostService cung cấp tiêu đề, tác giả và nội dung bài viết. React dùng cùng mã bài viết để lấy danh sách bình luận từ CommentService.\par\medskip
+Khi người dùng chọn \textit{Post comment}, React gửi nội dung bình luận cùng mã bài viết đến \texttt{/api/comment/addComment}. CommentService lưu bình luận vào \texttt{commentdb}. Trong hình, mục \textit{Discussion (1)} hiển thị một bình luận cho bài vừa đăng.
+\end{minipage}
+\captionof{figure}[Bài viết và bình luận trên trang chi tiết]{Bài viết và phần thảo luận trên BlogApp dev. Nguồn: nhóm chụp trên \href{https://blogapp-dev.todicode.tech/}{BlogApp}, \href{https://github.com/Vinh5905/blog_app_microservices/blob/main/blog-client/src/components/Article.jsx}{mã nguồn trang chi tiết}.}
+\label{fig:ui-article}
+
+\subsection{Phân quyền truy cập MySQL theo từng dịch vụ}
+
+Ba dịch vụ backend dùng chung một RDS instance nhưng mỗi dịch vụ có một database riêng. Script \href{https://github.com/Vinh5905/blog-infra/blob/main/bootstrap/database/bootstrap-dev.py}{bootstrap-dev.py} tạo hai tài khoản cho từng database. Trong \href{https://github.com/Vinh5905/blog-gitops/blob/main/charts/blogapp/values.yaml}{cấu hình Helm}, trường \texttt{runtimeUser} chỉ định tài khoản của ứng dụng, còn \texttt{migrationUser} chỉ định tài khoản của Job Flyway.
+
+\begin{table}[H]
+\centering\small
+\caption{Sáu tài khoản MySQL của ba dịch vụ backend}
+\label{tab:mysql-users}
+\renewcommand{\arraystretch}{1.25}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llll@{}}
+\toprule
+\textbf{Dịch vụ} & \textbf{Database} & \textbf{Ứng dụng} & \textbf{Flyway} \\
+\midrule
+UserAuthService & \texttt{userdb} & \texttt{user\_service} & \texttt{user\_migrator} \\
+PostService & \texttt{postdb} & \texttt{post\_service} & \texttt{post\_migrator} \\
+CommentService & \texttt{commentdb} & \texttt{comment\_service} & \texttt{comment\_migrator} \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Các tài khoản ứng dụng có bốn quyền \texttt{SELECT}, \texttt{INSERT}, \texttt{UPDATE} và \texttt{DELETE} trên database tương ứng. Tài khoản Flyway có thêm quyền \texttt{CREATE}, \texttt{ALTER}, \texttt{INDEX} và \texttt{REFERENCES} để cập nhật schema trước khi phát hành.
+
+Ví dụ, khi nhận request đọc bài viết, PostService dùng \texttt{post\_service} để truy vấn \texttt{postdb}. Khi bản phát hành bổ sung một cột vào bảng bài viết, Job Flyway dùng \texttt{post\_migrator} để thay đổi cấu trúc bảng. Việc tách tài khoản giới hạn quyền trên từng database. Cả ba database vẫn phụ thuộc vào cùng một RDS instance. Namespace \texttt{blogapp-dev} chưa có NetworkPolicy. Các dịch vụ xác thực JWT và RDS giới hạn kết nối qua security group.
+
+\section{Bảo mật ứng dụng và kiểm soát truy cập với Cloudflare}
 \label{sec:arch-edge}
 
-Ứng dụng công khai phải nhận request từ bất kỳ ai nên cần lọc và giới hạn; dashboard chỉ dành cho vài người nên cần chặn tất cả trừ người đã xác thực~\cite{a:security-arch}. Nhóm dùng hai sản phẩm Cloudflare cho hai bài toán này, đều trên gói miễn phí.
+Cloudflare WAF và Rate Limiting lọc request gửi tới ứng dụng công khai. Với các dashboard quản trị, Cloudflare Access xác minh danh tính trước khi chuyển request vào cụm qua Tunnel~\cite{a:security-arch}.
 
-\subsection{Bảo vệ ứng dụng công khai}
+\subsection{Lọc request bằng WAF và Rate Limiting}
 
-Hình~\ref{fig:cf-security} trình bày các pha xử lý tại edge theo đúng thứ tự áp dụng.
+Một request đăng nhập có thể bị chặn ngay tại Cloudflare trước khi đến Gateway. \figref{cf-security} cho thấy thứ tự các bước kiểm tra.
 
 \begin{figure}[htbp]
   \centering
   \archfigure{cf-security}{.91}{}
-  \caption[Các lớp bảo vệ ứng dụng công khai tại Cloudflare]{Các pha xử lý request của ứng dụng công khai tại edge Cloudflare và giới hạn origin. Nguồn: sơ đồ blogapp-architecture, khối ``Cloudflare Security''.}
+  \caption[Các lớp bảo vệ ứng dụng công khai tại Cloudflare]{Các pha xử lý request của ứng dụng công khai tại edge Cloudflare và giới hạn origin. \archsource{cf-security}{-- Cloudflare Security}.}
   \label{fig:cf-security}
 \end{figure}
 
-Sau khi giải mã TLS và gắn HSTS, \emph{Custom rules} chặn đường dẫn nhạy cảm và đặt Managed Challenge cho \texttt{/login}, \texttt{/signup}. \emph{Rate limiting} đếm request tới \texttt{/api/auth/login} theo IP: quá năm lần trong mười giây thì request thứ sáu nhận 429 và bị chặn mười giây. \emph{Managed rules} áp bộ luật WAF mặc định. \emph{Cache} chỉ phục vụ tệp tĩnh có hash; HTML và API luôn về origin để không lộ dữ liệu riêng qua cache chung. Phía origin, security group của ALB chỉ mở cổng 80 và 443 cho 15 dải IPv4 của Cloudflare; kết nối thẳng tới ALB từ máy ngoài bị hết thời gian chờ, nên không thể vòng qua lớp lọc. Giới hạn còn lại là dải IP này dùng chung cho mọi khách hàng Cloudflare; phương án mạnh hơn là mTLS giữa Cloudflare và origin~\cite{a:cf-security-dev}.
+Sau khi kết thúc phiên TLS, Cloudflare áp dụng các quy tắc dưới đây. Chính sách HSTS yêu cầu trình duyệt tiếp tục dùng HTTPS ở những lần truy cập sau.
+\begin{flowsteps}
+  \flowstepitem{Lọc theo đường dẫn} Custom rules chặn các đường dẫn nhạy cảm. Với \texttt{/login} và \texttt{/signup}, Managed Challenge yêu cầu trình duyệt vượt qua bước kiểm tra trước khi đi tiếp.
+  \flowstepitem{Giới hạn đăng nhập} Cloudflare đếm request tới \texttt{/api/auth/login} theo IP. Nếu đã có năm request trong mười giây, request thứ sáu nhận HTTP~429 và địa chỉ đó bị chặn trong mười giây.
+  \flowstepitem{Kiểm tra bằng WAF} Managed rules đối chiếu request với bộ quy tắc mặc định. Một request bị chặn tại đây sẽ dừng trước khi tới ALB.
+  \flowstepitem{Quyết định nơi trả dữ liệu} Chỉ tệp tĩnh có hash được phục vụ từ cache. HTML và API luôn được chuyển về origin để tránh dùng chung dữ liệu riêng giữa các phiên.
+\end{flowsteps}
+Ở phía origin, security group của ALB chỉ mở cổng 80 và 443 cho 15 dải IPv4 của Cloudflare. Khi nhóm thử kết nối trực tiếp tới ALB từ một máy ngoài các dải này, kết nối hết thời gian chờ~\cite{a:cf-security-dev}.
 
-\subsection{Truy cập quản trị qua Access và Tunnel}
+Sự kiện ở \figref{dev-C05} ghi nhận Cloudflare chặn một request OPTIONS tới đường dẫn đăng nhập. Phụ lục~\ref{app:edge} trình bày các quy tắc tương ứng.
+
+\evidence{C05}{Request bị chặn tại Cloudflare}{Cloudflare ghi nhận một request OPTIONS tới \texttt{/api/auth/login} bị chặn. Sự kiện này chỉ phản ánh quyết định tại biên.}
+
+\subsection{Luồng xác thực qua Cloudflare Access và Tunnel}
 \label{sec:arch-edge-access}
 
-Hình~\ref{fig:cf-access} gồm ba vùng: Zero Trust trên Cloudflare (01), connector trong cụm (02) và đăng nhập Google kèm MFA (03).
+\figref{cf-access} gồm ba vùng: Zero Trust trên Cloudflare (01), connector trong cụm (02) và đăng nhập Google kèm MFA (03).
 
 \begin{figure}[htbp]
   \centering
   \archfigure{cf-access}{.93}{
     \archlabel{archgreen}{.765}{.272}{.957}{.294}{Xác thực hai yếu tố}
   }
-  \caption[Truy cập dashboard qua Cloudflare Access và Tunnel]{Đường vào ba dashboard qua Cloudflare Access và Tunnel, cùng route webhook GitHub. Nguồn: sơ đồ blogapp-architecture, khối ``Cloudflare Access / Tunnel''.}
+  \caption[Truy cập dashboard qua Cloudflare Access và Tunnel]{Đường vào ba dashboard qua Cloudflare Access và Tunnel, cùng route webhook GitHub. \archsource{cf-access}{-- Cloudflare Access / Tunnel}.}
   \label{fig:cf-access}
 \end{figure}
 
-Pod \texttt{cloudflared} chạy với người dùng không đặc quyền, đọc token Tunnel từ Secret và mở kết nối \emph{ra} edge ở cổng 7844; Pod không có Service nhận kết nối vào. Edge giữ bốn route: ba dashboard và webhook~\cite{a:cf-tunnel}. Khi quản trị viên mở dashboard, Access chuyển hướng tới đăng nhập Google, sau đó yêu cầu mã TOTP làm yếu tố thứ hai độc lập. Danh tính khớp chính sách email thì được cấp cookie phiên và đi tiếp vào Tunnel; email ngoài nhóm bị chặn ngay tại edge~\cite{a:cf-access}. Với Rollouts Dashboard vốn không có đăng nhập riêng, connector còn kiểm JWT do Access ký và một NetworkPolicy chỉ cho connector gọi cổng dashboard~\cite{a:access-matrix}. Route webhook là ngoại lệ có chủ đích: không qua Access vì GitHub không đăng nhập được, nhưng Argo CD kiểm chữ ký HMAC; Ingress webhook cũ qua ALB đã được gỡ.
+\evidence{C07}{Các ứng dụng quản trị sau Cloudflare Access}{Danh sách ứng dụng tự lưu trữ trong Cloudflare Access cho biết các địa chỉ quản trị được bảo vệ.}
 
-So với mở dashboard qua ALB kèm mật khẩu hay dựng VPN, cách này giúp cụm không có cổng quản trị nào lắng nghe từ Internet và áp MFA trước khi request chạm ứng dụng. Đổi lại, cấu hình Access nằm trên dashboard Cloudflare chứ không trong Git, và một Pod connector duy nhất là điểm gián đoạn khi Pod bị thay thế~\cite{a:cf-tunnel}.
+\noindent\textbf{Thiết lập Tunnel.} Tiến trình \texttt{cloudflared} trong container chạy bằng tài khoản Linux có UID và GID 65532. Cấu hình \texttt{runAsNonRoot: true} ngăn tiến trình chạy với quyền quản trị \texttt{root}. Container cũng bị chặn nâng quyền theo cấu hình \texttt{allowPrivilegeEscalation: false}.
+
+Connector đọc token từ Secret và chủ động mở kết nối ra Cloudflare trên cổng 7844. Ba dashboard và webhook GitHub dùng chung Tunnel này~\cite{a:cf-tunnel}.
+\medskip\par\noindent\textbf{Khi quản trị viên mở dashboard}
+\begin{flowsteps}
+  \flowstepitem{Xác định ứng dụng} Cloudflare nhận hostname, tìm ứng dụng Access tương ứng và kiểm tra phiên của trình duyệt. Khi chưa có phiên hợp lệ, Access chuyển người dùng sang Google để đăng nhập.
+  \flowstepitem{Xác minh danh tính} Access kiểm tra địa chỉ email và mã TOTP (Time-based One-Time Password, mã dùng một lần thay đổi theo thời gian) do ứng dụng xác thực tạo ra. Nếu email nằm trong danh sách được phép và mã hợp lệ, trình duyệt nhận cookie phiên~\cite{a:cf-access}.
+  \flowstepitem{Chuyển request vào cụm} Edge dùng route của hostname để chuyển request qua Tunnel đã mở. Connector gọi dịch vụ nội bộ tương ứng. Phản hồi đi ngược qua Tunnel về trình duyệt.
+  \flowstepitem{Kiểm tra tại dashboard} Argo CD và Grafana còn có lớp đăng nhập riêng. Với Rollouts Dashboard, connector kiểm tra JWT do Access ký và NetworkPolicy chỉ cho phép connector gọi cổng dashboard~\cite{a:access-matrix}.
+\end{flowsteps}
+\noindent\textbf{Webhook GitHub.} GitHub gửi sự kiện push tới \url{https://webhook-dev.todicode.tech/api/webhook}. Tunnel chuyển đúng đường dẫn này tới \texttt{argocd-server} trên cổng 80. Argo CD xác minh chữ ký HMAC trước khi làm mới Application. Webhook trả HTTP 200 với chữ ký hợp lệ và HTTP 400 với chữ ký sai~\cite{c:webhook}.
+
+\evidence{E04}{Cloudflare Tunnel cho các trang quản trị}{Một connector phục vụ ba dashboard và webhook GitHub.}
+
+\evidence{C11}{Nhật ký truy cập quản trị qua Cloudflare Access}{Cloudflare Access ghi nhận ba lượt truy cập được phép trong khoảng lọc. Các quyết định này diễn ra trước khi truy cập dashboard.}
 
 % GHI CHÚ CHO ĐIỀU PHỐI:
-% - Hình overview đặt trong sidewaysfigure (gói rotating) do điều phối thêm.
 % - Bảng tab:repos dùng tabularx/booktabs, cột >{...} (array, tabularx tự nạp).
 % - Chưa có bằng chứng phân quyền Viewer trong Argo CD/Grafana (blog-gitops docs/cloudflare-tunnel-dev.md ghi còn mở).

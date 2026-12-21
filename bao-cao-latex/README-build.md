@@ -1,9 +1,15 @@
-# Biên dịch báo cáo
+# Báo cáo BlogApp · Nhóm 11 · NT548.R11
+
+- [Báo cáo PDF](main.pdf) và [mã nguồn LaTeX](main.tex)
+- [Bản trình chiếu HTML](BlogApp.html) — chọn **Download raw file** trên GitHub rồi mở bằng trình duyệt.
+- [Mục lục ảnh minh chứng](minh-chung/index.md) và [checklist](CHECKLIST-MINH-CHUNG.md). Ảnh dùng trong báo cáo nằm tại `graphics/evidence/`. Các ảnh bổ sung được nhóm trong `minh-chung/`.
+
+## Biên dịch báo cáo
 
 Yêu cầu: Tectonic (`brew install tectonic`). Không cần TeX Live, pdflatex hay biber.
 
 ```bash
-cd /Users/hoangvinh/Developer/blog-infra/bao-cao-latex
+cd bao-cao-latex
 tectonic -X compile --keep-logs main.tex   # ra main.pdf, main.log, main.blg
 ```
 
