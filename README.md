@@ -10,6 +10,12 @@ Lần đo gần nhất ghi nhận một control plane, hai worker Ready ở hai 
 
 Trước khi bật lại, đọc [lịch sử nguồn](docs/dev-power-state.md) và kiểm đúng tài khoản, region, backend, ID từ Terraform và AWS. Các thử nghiệm DR có hồ sơ riêng cho [RDS](docs/runbooks/05-rds-pitr-selective-recovery.md), [EBS](docs/runbooks/06-ebs-grafana-cross-az.md) và [control plane](docs/runbooks/07-control-plane-dr.md).
 
+## Kiến trúc tổng quan
+
+![Luồng CI/CD và GitOps của BlogApp trên AWS, triển khai Blue-Green, giám sát và sao lưu](docs/images/blogapp-dev-architecture.png)
+
+[Xem ảnh gốc (4800 × 3100)](docs/images/blogapp-dev-architecture.png) · [Khám phá sơ đồ tương tác](https://vinh5905.github.io/blogapp-architecture/#overview)
+
 ## Tài liệu và thứ tự đọc
 
 1. [Kế hoạch hoàn thiện dev và thứ tự hướng dẫn tiếp theo](docs/ke-hoach-hoan-thien-dev.md), cùng [lộ trình tổng thể và cách chia repo](docs/README.md).
