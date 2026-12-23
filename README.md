@@ -4,9 +4,9 @@
 
 Repository hạ tầng AWS và bootstrap Kubernetes cho BlogApp, hướng tới môi trường dev dùng **kubeadm trên EC2**.
 
-**Bàn giao dev ngày 19/12/2026** · [BlogApp](https://blogapp-dev.todicode.tech) · [Bước 11](docs/final-acceptance-dev.md) · [Runbook](docs/runbooks/README.md)
+**Môi trường dev** · [BlogApp](https://blogapp-dev.todicode.tech) · [Bước 11](docs/final-acceptance-dev.md) · [Runbook](docs/runbooks/README.md)
 
-Lần đo gần nhất ghi nhận một control plane, hai worker Ready ở hai AZ, 60 Pod Ready, 5 PVC Bound và RDS available. [GitOps #83](https://github.com/Vinh5905/blog-gitops/blob/main/docs/github-webhook-dev.md) xác nhận push đến refresh. Số worker và replica có thể thay đổi theo tải.
+Lần kiểm tra ngày 19/12/2026 ghi nhận một control plane, hai worker Ready ở hai AZ, 60 Pod Ready, 5 PVC Bound và RDS available. [GitOps #83](https://github.com/Vinh5905/blog-gitops/blob/main/docs/github-webhook-dev.md) xác nhận push đến refresh. Số worker và replica có thể thay đổi theo tải.
 
 Trước khi bật lại, đọc [lịch sử nguồn](docs/dev-power-state.md) và kiểm đúng tài khoản, region, backend, ID từ Terraform và AWS. Các thử nghiệm DR có hồ sơ riêng cho [RDS](docs/runbooks/05-rds-pitr-selective-recovery.md), [EBS](docs/runbooks/06-ebs-grafana-cross-az.md) và [control plane](docs/runbooks/07-control-plane-dr.md).
 
@@ -15,6 +15,13 @@ Trước khi bật lại, đọc [lịch sử nguồn](docs/dev-power-state.md) 
 ![Luồng CI/CD và GitOps của BlogApp trên AWS, triển khai Blue-Green, giám sát và sao lưu](docs/images/blogapp-dev-architecture.png)
 
 [Xem ảnh gốc (4800 × 3100)](docs/images/blogapp-dev-architecture.png) · [Khám phá sơ đồ tương tác](https://vinh5905.github.io/blogapp-architecture/#overview)
+
+## Luồng truy cập và vận hành
+
+- **Ứng dụng** · Cloudflare chuyển HTTPS đến ALB. ALB chuyển HTTP qua NodePort 30080 tới Traefik. Đường dẫn `/api` tới Gateway, các yêu cầu giao diện tới React và Nginx.
+- **Quản trị** · Dashboard dùng Cloudflare Access và Tunnel. Kubernetes API dùng [NLB nội bộ](terraform/environments/dev/foundation/api-nlb.tf) trên cổng 6443.
+- **Tài nguyên** · [Cấu hình mặc định](terraform/environments/dev/cluster/variables.tf) đặt một worker tối thiểu mỗi AZ. [Mỗi nhóm](terraform/environments/dev/cluster/workers.tf) có tối đa hai worker. Khi dựng theo giai đoạn hoặc tắt dev, số tối thiểu có thể bằng 0.
+- **Phục hồi** · [Runbook](docs/runbooks/README.md) tách phục hồi dữ liệu MySQL, volume EBS và trạng thái control plane. Trước khi tắt dev, kiểm tra thời hạn bảo trì của bộ giám sát backup.
 
 ## Tài liệu và thứ tự đọc
 
@@ -42,7 +49,7 @@ Tài liệu gốc dùng tên dự kiến `blogapp-infra` và `blogapp-gitops`; t
 2. **D2–D3:** Terraform tạo VPC/subnets, IAM, buckets, RDS, ALB public, NLB API private, automation host, control plane và worker ASG khởi đầu bằng 0. Foundation và cluster là hai root/state riêng; foundation không phụ thuộc ngược cluster.
 3. **D4–D6:** Ansible chạy từ automation host qua SSM, cấu hình OS/runtime, kubeadm init, Calico/CCM và workload identity. Hoàn thiện launch workflow trước khi tăng ASG lên hai worker; kiểm DNS, topology, storage và kubelet TLS/resource metrics theo các cổng bootstrap/GitOps.
 4. **D7–D9:** bootstrap Argo CD/CMP; GitOps cài platform. Chuẩn bị DB/users và config/secrets trước, chạy migration Jobs rồi triển khai đủ năm workload bằng digest: frontend, gateway, auth, post và comment.
-5. **D10–D12** đã có observability, Analysis bốn Java service, HPA Gateway, Cluster Autoscaler, [giám sát backup](docs/runbooks/08-backup-monitoring.md) và [bảo vệ origin](docs/cloudflare-security-dev.md). Bước tiếp theo là nghiệm thu liên hoàn.
+5. **D10–D12** đã có observability, Analysis bốn Java service, HPA Gateway, Cluster Autoscaler, [giám sát backup](docs/runbooks/08-backup-monitoring.md) và [bảo vệ origin](docs/cloudflare-security-dev.md). Đối chiếu từng kết quả với [phiếu nghiệm thu](docs/final-acceptance-dev.md).
 
 ~~~mermaid
 flowchart LR
@@ -67,4 +74,4 @@ Dashboard dùng [Access](https://github.com/Vinh5905/blog-gitops/blob/main/docs/
 
 ## Nguồn tài liệu
 
-Nhập từ `/Users/hoangvinh/Documents/ChatGPT/Devops/blogapp-dev` và tài liệu Terraform bổ trợ ngày 02/11/2026. Các ghi nhận source, versions và kiểm thử trong tài liệu là lịch sử biên soạn; cần kiểm tra lại ở chặng implementation. Bản gốc tại thư mục Devops vẫn được giữ nguyên.
+Các hướng dẫn AWS Console mô tả môi trường thực hành. Khi vận hành dev, đối chiếu [foundation](terraform/environments/dev/foundation), [cluster](terraform/environments/dev/cluster) và [Ansible](ansible) với kế hoạch Terraform trước khi áp dụng.
