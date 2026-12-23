@@ -1,0 +1,16 @@
+# Build artifacts and local-only files
+*.log
+*.blg
+*.aux
+*.bbl
+*.bcf
+*.run.xml
+*.toc
+*.lof
+*.lot
+*.out
+*.xdv
+*.zip
+.DS_Store
+_test/
+HUONG-DAN.md

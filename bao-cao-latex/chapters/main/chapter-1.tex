@@ -1,0 +1,100 @@
+\chapter{Cơ sở lý thuyết và lựa chọn công nghệ}
+
+Khi triển khai BlogApp, nhóm quản lý cả những thay đổi trong mã nguồn lẫn những thay đổi trên máy chủ. Chương này giải thích cách các công cụ phối hợp với nhau và vì sao nhóm chọn chúng cho môi trường dev.
+
+\section{DevOps và GitOps}
+
+Trong cách làm DevOps, nhóm phát triển và nhóm vận hành cùng chịu trách nhiệm về phần mềm từ khi viết mã đến khi đưa vào sử dụng. Với BlogApp, quá trình tích hợp liên tục (CI) giúp phát hiện sớm lỗi qua kiểm thử và đóng gói. Quá trình phân phối liên tục (CD) giúp nhóm chuẩn bị và phát hành các phiên bản theo cùng một quy trình. Nhóm cũng lưu cấu hình máy chủ, mạng và quyền truy cập dưới dạng mã (IaC) để có thể xem xét thay đổi trước khi áp dụng.
+
+Trong mô hình GitOps, các tệp cấu hình trên Git mô tả trạng thái mong muốn của hệ thống~\cite{a:opengitops}. Với BlogApp, nhóm dùng Argo CD để theo dõi các tệp này. Thành phần \texttt{repo-server} lấy mã từ kho GitOps và dựng các manifest Kubernetes. Sau đó, Application Controller của Argo CD đối chiếu các manifest với tài nguyên đang chạy trong cụm để phát hiện chênh lệch~\cite{a:argocd}.
+
+Với cách triển khai \emph{push}, một công cụ bên ngoài gửi lệnh triển khai tới cụm. Nhóm chọn cách \emph{pull} để giữ API Kubernetes trong mạng riêng. GitHub Actions mở pull request đề xuất phiên bản mới. Sau khi thay đổi được duyệt và gộp vào Git, Argo CD đồng bộ theo chính sách của từng ứng dụng. Khi cần hoàn nguyên, nhóm có thể tra lại và khôi phục cấu hình của phiên bản trước trong Git.
+
+\section{Infrastructure as Code với Terraform và Ansible}
+
+Nhóm dùng Terraform để mô tả mạng, máy chủ EC2, các cổng được phép kết nối và quyền truy cập của từng máy. Terraform liệt kê những tài nguyên sẽ được tạo, sửa hoặc xóa để nhóm xem trước khi áp dụng~\cite{a:terraform}. Nhóm lưu trạng thái hạ tầng trên S3 để theo dõi các tài nguyên Terraform đã quản lý.
+
+Sau khi máy chủ khởi động, Ansible kết nối tới từng máy qua AWS Systems Manager (SSM) để cài đặt và cấu hình phần mềm. Ví dụ, trên một worker mới, Ansible cài containerd và kubeadm rồi cho máy gia nhập cụm. Khi chạy lại, Ansible kiểm tra các thiết lập hiện có và giữ nguyên những phần đã đúng~\cite{a:ansible}. Nhờ SSM, nhóm có thể thực hiện các bước này trên máy nằm trong mạng riêng mà không phải mở cổng SSH.
+
+\section{Triển khai Kubernetes trên EC2 bằng kubeadm}
+
+Trong Kubernetes, control plane điều phối hoạt động của cụm. API server tiếp nhận request, etcd lưu trạng thái, scheduler chọn máy cho Pod và các bộ điều khiển duy trì trạng thái mong muốn. Trên mỗi worker, kubelet phối hợp với môi trường chạy container để khởi động và theo dõi Pod. Kubernetes tích hợp mạng, lưu trữ và dịch vụ đám mây qua CNI, CSI và Cloud Controller Manager~\cite{a:k8s-components}.
+
+Nhóm dùng kubeadm để khởi tạo control plane và kết nạp worker~\cite{a:kubeadm}. Tự quản lý cụm giúp nhóm thực hành việc cấp chứng chỉ, nâng cấp, sao lưu và phục hồi etcd. Nhóm cũng phải tự thiết lập cơ chế để AWS xác minh danh tính của từng dịch vụ trong cụm, như trình bày ở Chương~3.
+
+Khi tải tăng, Horizontal Pod Autoscaler (HPA) có thể tăng số bản sao của ứng dụng dựa trên mức sử dụng CPU so với mức đã yêu cầu~\cite{a:hpa}. Nếu các máy hiện có vẫn đủ chỗ cho Pod mới, quy mô cụm giữ nguyên. Khi scheduler không tìm được máy phù hợp, Cluster Autoscaler mới xem xét bổ sung worker. Bộ điều khiển này cũng thu hồi máy dư khi các Pod có thể chuyển sang máy khác~\cite{a:cluster-autoscaler}.
+
+\section{Đồng bộ cấu hình và phát hành với Argo CD và Argo Rollouts}
+
+Argo CD theo dõi từng ứng dụng qua một đối tượng \texttt{Application}. Trong đó, nhóm khai báo nơi lấy cấu hình, phiên bản cần dùng và nơi triển khai. Argo CD dựng các bản mô tả tài nguyên Kubernetes (manifest) rồi so sánh với tài nguyên trong cụm~\cite{a:argocd}. Trạng thái Synced cho biết cấu hình đã khớp với Git. Để biết ứng dụng có hoạt động bình thường hay không, nhóm xem thêm trạng thái sức khỏe của tài nguyên.
+
+Nhóm dùng một Application gốc để quản lý các Application con theo mô hình App-of-Apps. Khi cần cập nhật cơ sở dữ liệu, nhóm dùng hook \texttt{PreSync} để chạy tác vụ này trước khi triển khai mã mới. Với cấu hình cần giải mã, Argo CD gọi Config Management Plugin (CMP) trong một container chạy cùng repo-server~\cite{a:argocd-cmp}.
+
+Argo Rollouts quản lý quá trình chuyển từ phiên bản cũ sang phiên bản mới. Trong chiến lược Blue-Green, Service \emph{active} dẫn request của người dùng tới bản hiện tại (Blue). Bản mới (Green) chạy song song và có Service \emph{preview} riêng để nhóm thử nghiệm~\cite{a:rollouts-bg}.
+
+Nếu \texttt{AnalysisRun} thất bại, Blue tiếp tục phục vụ người dùng~\cite{a:rollouts-analysis}. Khi Green đạt yêu cầu và được duyệt, Argo Rollouts đổi bộ chọn Pod của Service active sang Green.
+
+Trên môi trường dev, nhóm giới hạn Gateway Green ở một Pod trong lúc chờ duyệt. Khi chuyển phiên bản, Green tăng lên đủ số bản sao mà HPA yêu cầu~\cite{b:hpa-doc}. Nhóm dùng tài nguyên còn trống trên các worker hiện có, chưa dành riêng CPU và RAM cho Blue-Green.
+
+Với MySQL, nhóm đã giảm giới hạn kết nối của mỗi Pod backend từ 10 xuống 5 sau sự cố hết kết nối (Mục~\ref{sec:lessons}). Khi ba dịch vụ backend đều chạy một Pod Blue và một Pod Green, sáu Pod này có thể mở tối đa 30 trong tổng số 60 kết nối của RDS. Phần còn lại dùng cho các tác vụ cập nhật cơ sở dữ liệu, quản trị và những kết nối khác~\cite{c:troubleshooting}.
+
+\section{Bảo vệ thông tin xác thực và theo dõi hệ thống}
+
+Nhóm mã hóa mật khẩu và khóa ký JWT trước khi lưu cấu hình lên Git. SOPS cho phép mã hóa giá trị trong YAML và giữ nguyên tên trường~\cite{a:sops}. Nhóm dùng khóa công khai của age để mã hóa~\cite{a:age}. Trong cụm, chỉ sidecar của CMP được gắn khóa riêng để giải mã khi dựng manifest. Cách này giúp nhóm tránh vận hành thêm một máy chủ quản lý bí mật, đổi lại nhóm phải tự phân quyền và thay khóa định kỳ.
+
+Khi một request phản hồi chậm, nhóm có thể bắt đầu từ biểu đồ độ trễ trên Grafana, xem nhật ký (log) của dịch vụ rồi lần theo dấu vết của request (trace) để tìm bước mất nhiều thời gian nhất. Prometheus thu thập các số liệu (metrics) mà nhóm truy vấn bằng PromQL. Alertmanager gom nhóm và chuyển cảnh báo đến nơi nhận~\cite{a:prometheus}. Grafana Alloy chuyển log tới Loki và chuyển trace theo chuẩn OpenTelemetry tới Tempo.
+
+Các công cụ này chạy ngay trong cụm nên cũng có thể gián đoạn khi cụm gặp sự cố. Vì thế, nhóm theo dõi việc sao lưu etcd bằng một hệ thống độc lập trên AWS.
+
+\section{Lý do lựa chọn và cách sử dụng các công nghệ}
+
+Bảng~\ref{tab:tech-choice} trình bày các công cụ nhóm sử dụng để phát triển và vận hành BlogApp, sau đó là các dịch vụ AWS theo từng phần của hạ tầng~\cite{a:kien-truc}.
+
+\begingroup
+\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.16}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{.21\linewidth}>{\raggedright\arraybackslash}p{.36\linewidth}>{\raggedright\arraybackslash}p{\dimexpr.43\linewidth-16pt\relax}@{}}
+\caption{Lý do lựa chọn và cách sử dụng các công nghệ trong BlogApp}\label{tab:tech-choice}\\
+\toprule
+\textbf{Công nghệ} & \textbf{Lý do lựa chọn} & \textbf{Ứng dụng trong BlogApp} \\
+\midrule
+\endfirsthead
+\multicolumn{3}{@{}l}{\textit{Bảng~\thetable{} (tiếp theo)}}\\
+\toprule
+\textbf{Công nghệ} & \textbf{Lý do lựa chọn} & \textbf{Ứng dụng trong BlogApp} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{3}{@{}l}{\textbf{Công cụ phát triển, triển khai và vận hành}}\\*\midrule
+GitHub Actions và GHCR & Mã nguồn và kết quả kiểm thử nằm cùng nơi, giúp tra lại image theo lần chạy CI. & Chạy kiểm thử khi mã thay đổi, đóng gói ứng dụng và lưu image trên GHCR để Kubernetes tải theo digest. \\ \addlinespace[3pt]
+SonarQube Cloud, Gitleaks và Trivy & Mỗi công cụ phát hiện một nhóm vấn đề ở một giai đoạn khác nhau. & Kiểm tra chất lượng mã Java, tìm bí mật trong lịch sử Git và quét lỗ hổng trong mã nguồn, image. \\ \addlinespace[3pt]
+Cosign & Có thể xác minh quy trình đã ký image mà không phải giữ khóa ký dài hạn trong CI. & Ký image theo digest và kiểm tra danh tính workflow trước khi đề xuất bản phát hành. \\ \addlinespace[3pt]
+Terraform & Có thể xem trước thay đổi và quản lý riêng các tài nguyên có vòng đời khác nhau. & Tạo mạng, quyền IAM, máy chủ và cơ sở dữ liệu. Tách state thành ba phần để cập nhật từng phần độc lập. \\ \addlinespace[3pt]
+Ansible & Cùng một playbook có thể cấu hình nhiều máy theo vai trò và chạy lại khi thay máy. & Cài containerd, kubeadm, khởi tạo control plane và cho worker mới gia nhập cụm qua SSM. \\ \addlinespace[3pt]
+Kubernetes và kubeadm & Nhóm có thể trực tiếp vận hành control plane và quan sát cách Kubernetes phân bổ Pod. & Tạo cụm trên EC2, quản lý năm thành phần ứng dụng và thực hành phục hồi etcd. \\ \addlinespace[3pt]
+Calico và Traefik & Calico kết nối các Pod trên nhiều máy. Traefik định tuyến theo tên miền và đường dẫn. & Thiết lập mạng VXLAN, chuyển request giao diện đến blog-client và yêu cầu API đến Gateway. \\ \addlinespace[3pt]
+Argo CD và Argo Rollouts & Tách việc đồng bộ cấu hình khỏi quyết định chuyển người dùng sang bản mới. & Theo dõi kho GitOps, chạy Flyway trước khi đồng bộ và kiểm tra Green qua Service preview trước khi duyệt. \\ \addlinespace[3pt]
+SOPS và age & Có thể lưu cấu hình đã mã hóa trong Git mà người duyệt vẫn thấy tên các trường. & Mã hóa mật khẩu và khóa JWT. Plugin của Argo CD giải mã khi dựng manifest. \\ \addlinespace[3pt]
+Prometheus, Grafana, Loki và Tempo & Có thể tra cứu số liệu, nhật ký và đường đi của request trên cùng giao diện. & Theo dõi dịch vụ trên Grafana, đối chiếu log với trace và dùng số liệu Prometheus để kiểm tra Green. \\ \addlinespace[3pt]
+Cloudflare & Ứng dụng công khai và trang quản trị có yêu cầu truy cập khác nhau. & WAF lọc yêu cầu công khai. Access xác thực người quản trị và Tunnel chuyển yêu cầu vào cụm. \\ \addlinespace[3pt]
+\multicolumn{3}{@{}l}{\textbf{Dịch vụ AWS cho mạng, máy chủ và quyền truy cập}}\\*\midrule
+Amazon VPC và NAT Gateway & Các máy trong mạng riêng vẫn cần kết nối ra ngoài để tải phần mềm. & Chia mạng thành các subnet công khai, riêng và cơ sở dữ liệu ở hai vùng. Worker tải image qua NAT Gateway. \\ \addlinespace[3pt]
+Amazon EC2 và Auto Scaling & Có thể thay từng máy và điều chỉnh số worker theo vùng chứa volume EBS. & Chạy control plane, automation host và hai nhóm worker. Cluster Autoscaler điều chỉnh số máy trong từng nhóm. \\ \addlinespace[3pt]
+ALB, NLB và ACM & Ứng dụng web nhận HTTPS, còn API Kubernetes cần một địa chỉ nội bộ ổn định. & ALB dùng chứng chỉ ACM và chuyển yêu cầu tới Traefik. NLB chuyển tiếp TCP cổng 6443 tới control plane. \\ \addlinespace[3pt]
+Amazon Route 53 & Tên miền nội bộ giúp các máy tiếp tục tìm được API khi thay control plane. & Phân giải tên API Kubernetes tới NLB trong VPC bằng private hosted zone. \\ \addlinespace[3pt]
+AWS Systems Manager & Có thể quản trị máy trong mạng riêng mà không cần cấp IP công khai hay mở SSH. & Mở phiên trên automation host, chạy Ansible và điều phối các bước kết nạp worker qua SSM Automation. \\ \addlinespace[3pt]
+IAM và AWS STS & Từng dịch vụ có thể nhận quyền tạm thời theo danh tính riêng. & STS xác minh token của ServiceAccount và cấp quyền theo IAM role cho Autoscaler, EBS CSI và các thành phần khác. \\ \addlinespace[3pt]
+Amazon CloudFront & AWS cần truy cập tài liệu xác minh OIDC qua HTTPS trong khi API Kubernetes vẫn nằm trong mạng riêng. & Phục vụ tài liệu discovery và bộ khóa công khai JWKS từ S3 để STS kiểm tra token của cụm. \\ \addlinespace[3pt]
+\multicolumn{3}{@{}l}{\textbf{Dịch vụ AWS cho dữ liệu, tự động hóa và giám sát}}\\*\midrule
+Amazon S3 và AWS KMS & S3 hỗ trợ lưu nhiều phiên bản của cùng một tệp. KMS giúp quản lý khóa mã hóa. & Lưu state Terraform có mã hóa và quản lý phiên bản. Bucket riêng lưu bản sao etcd và gói khóa đã mã hóa bằng GPG. \\ \addlinespace[3pt]
+Amazon RDS for MySQL & Có thể phục hồi dữ liệu tại một thời điểm mà không phải tự vận hành MySQL trong cụm. & Lưu ba cơ sở dữ liệu nghiệp vụ. Nhóm tạo instance tạm để lấy lại 1.000 bài viết đã xóa trong bài diễn tập. \\ \addlinespace[3pt]
+Amazon EBS & Dữ liệu vẫn còn khi Pod được tạo lại. Snapshot cho phép tạo volume ở vùng khác. & Cấp volume cho Grafana, Prometheus, Loki và Tempo. Nhóm dùng snapshot Grafana để thử phục hồi ở vùng khác. \\ \addlinespace[3pt]
+Amazon EventBridge và SQS & Sự kiện vòng đời của máy có thể kích hoạt tác vụ tự động. Hàng đợi giữ sự kiện đến khi có thành phần xử lý. & EventBridge kích hoạt SSM khi tạo worker và gửi sự kiện thu hồi vào SQS để Node Termination Handler di dời Pod. \\ \addlinespace[3pt]
+Amazon DynamoDB & Một sự kiện khởi tạo máy có thể được gửi nhiều lần. Thao tác ghi có điều kiện giúp tránh xử lý trùng. & Lưu khóa theo ID máy và mã băm của token để chỉ một lần chạy được phép đưa worker vào cụm. \\ \addlinespace[3pt]
+AWS Lambda và EventBridge Scheduler & Việc kiểm tra sao lưu vẫn có thể chạy khi cụm Kubernetes ngừng hoạt động. & Cứ 15 phút, Scheduler gọi Lambda kiểm tra danh sách tệp trên S3 và báo tuổi của bộ sao lưu hoàn chỉnh gần nhất. \\ \addlinespace[3pt]
+Amazon CloudWatch và SNS & Có thể phát hiện cả trường hợp bản sao bị thiếu và trường hợp chính tác vụ giám sát ngừng chạy. & CloudWatch theo dõi số liệu do Lambda gửi, phát cảnh báo khi vượt ngưỡng hoặc mất tín hiệu và chuyển qua SNS tới Slack. \\ \addlinespace[3pt]
+AWS CloudTrail & Nhật ký API cho biết danh tính nào đã thực hiện thay đổi trên AWS. & Đối chiếu sự kiện trên Kubernetes với lệnh điều chỉnh số worker để xác nhận role của Autoscaler. \\ \addlinespace[3pt]
+\end{longtable}
+\endgroup

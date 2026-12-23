@@ -1,0 +1,16 @@
+\chapter*{\centering\Large{Tóm tắt đồ án}}
+\addcontentsline{toc}{chapter}{Tóm tắt đồ án}
+
+Khi đưa BlogApp từ máy cá nhân lên AWS, nhóm cần giải quyết hai vấn đề. Làm thế nào để biết phiên bản đang chạy chính là phiên bản đã qua kiểm thử? Nếu bản mới gặp lỗi, làm thế nào để người dùng vẫn đọc và đăng bài được? Hai câu hỏi này định hướng cách nhóm xây dựng quy trình triển khai và vận hành BlogApp.
+
+BlogApp gồm giao diện React, API Gateway và ba dịch vụ Spring Boot phụ trách tài khoản, bài viết và bình luận. Nhóm dùng Terraform để tạo hạ tầng tại AWS Singapore, sau đó chạy Ansible qua AWS Systems Manager để dựng cụm Kubernetes bằng kubeadm. Một control plane quản lý hai nhóm worker đặt tại hai vùng sẵn sàng.
+
+Source code, mã nguồn hạ tầng và cấu hình triển khai được quản lý trong ba repository riêng. Khi Source code thay đổi, GitHub Actions chạy kiểm thử, quét bảo mật, đóng gói và ký image bằng Cosign. Mỗi image ứng dụng đi kèm danh sách thành phần phần mềm (SBOM) và thông tin về quá trình xây dựng (SLSA provenance). Nhóm dùng mã định danh theo nội dung, gọi là digest, để chỉ rõ phiên bản cần triển khai trong kho GitOps.
+
+Sau khi nhóm duyệt thay đổi, Argo CD đồng bộ cấu hình từ Git. Plugin của Argo CD giải mã các giá trị được bảo vệ bằng SOPS. Các tác vụ Flyway cập nhật cơ sở dữ liệu trước khi Argo Rollouts đưa bản mới lên chạy song song với bản hiện tại. Nhóm kiểm tra bản mới qua một đường truy cập riêng trước khi chuyển người dùng sang phiên bản đó.
+
+Khi nghiệm thu trên môi trường dev, cả 16 Application của Argo CD đều đồng bộ và hoạt động bình thường. Cả năm Rollout đạt trạng thái Healthy và các phép thử qua HTTPS đều đạt. Trong 15 phút chạy k6, hệ thống xử lý 24.257 request mà không ghi nhận lỗi HTTP. Có 95\% request hoàn tất trong khoảng 49,5~ms trở xuống. HPA tăng số bản sao của Gateway từ một lên hai rồi giảm về một sau khi tải giảm. Trong một phép thử riêng, Cluster Autoscaler bổ sung một worker rồi thu hồi máy này khi cụm không còn cần đến nó.
+
+Cloudflare chặn request đăng nhập thứ sáu trong cửa sổ mười giây. Các trang quản trị yêu cầu xác thực nhiều yếu tố qua Cloudflare Access và kết nối vào cụm qua Tunnel. Nhóm cũng đã khôi phục control plane từ bản sao lưu etcd mã hóa trên S3.
+
+Trong phạm vi đồ án, nhóm chỉ triển khai và kiểm thử trên môi trường dev. Hai môi trường staging và production nằm ngoài phạm vi thực hiện.

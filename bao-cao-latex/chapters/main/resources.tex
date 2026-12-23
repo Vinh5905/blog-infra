@@ -1,0 +1,34 @@
+\chapter*{\centering\Large{Tài liệu liên quan}}
+\addcontentsline{toc}{chapter}{Tài liệu liên quan}
+\markboth{Tài liệu liên quan}{Tài liệu liên quan}
+
+\begingroup
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\linespread{1.08}\selectfont
+
+\par\medskip{\large\bfseries Sơ đồ kiến trúc tương tác}\par
+\noindent\url{https://vinh5905.github.io/blogapp-architecture/}
+
+Từ sơ đồ tổng quan, chọn từng khối để xem chi tiết. Có thể bắt đầu từ đường đi của một request HTTPS đến Pod ứng dụng, sau đó xem cách một phiên bản mới được đưa lên cụm qua GitOps.
+
+\par\medskip{\large\bfseries Ba repository}\par
+\noindent\textbf{Ứng dụng và tích hợp liên tục}\\
+\url{https://github.com/Vinh5905/blog_app_microservices}
+
+Gồm giao diện React, API Gateway, ba dịch vụ nghiệp vụ và các quy trình kiểm thử, quét bảo mật, đóng gói và phát hành image.
+
+\medskip
+\noindent\textbf{Hạ tầng AWS và cụm Kubernetes}\\
+\url{https://github.com/Vinh5905/blog-infra}
+
+Gồm mã Terraform tạo tài nguyên AWS, các playbook Ansible dựng cụm bằng kubeadm và hướng dẫn vận hành, sao lưu, khôi phục.
+
+\medskip
+\noindent\textbf{Cấu hình GitOps và phát hành Blue-Green}\\
+\url{https://github.com/Vinh5905/blog-gitops}
+
+Gồm Helm chart, cấu hình Argo CD và Argo Rollouts. Người đọc có thể đối chiếu digest của image với phiên bản ứng dụng được khai báo cho Dev.
+
+% Bổ sung liên kết slide hoặc video khi đã có bản nộp và đã kiểm tra quyền xem.
+\par\endgroup

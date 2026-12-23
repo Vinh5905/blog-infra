@@ -1,0 +1,68 @@
+\appendix
+\titleformat{\chapter}[hang]{\Large\bfseries}{Phụ lục \thechapter.}{.5em}{}
+\titlespacing*{\chapter}{0pt}{0pt}{12pt}
+\setlength{\intextsep}{7pt}
+\setlength{\abovecaptionskip}{5pt}
+\newcommand{\proofpic}[3]{%
+  \begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{graphics/evidence/#1.png}
+  \caption[#2]{#3}\label{fig:dev-#1}
+  \end{figure}}
+
+\chapter{Cấu hình bảo vệ tại Cloudflare}\label{app:edge}
+\markboth{Phụ lục}{Cấu hình bảo vệ tại Cloudflare}
+Cloudflare áp dụng điều kiện chặn theo đường dẫn và giới hạn tần suất theo địa chỉ IP. Hai màn hình dưới đây cho phép kiểm tra riêng từng cơ chế.
+
+\proofpic{C03}{Quy tắc bảo vệ tại biên}{Danh sách quy tắc tùy chỉnh và hành động tương ứng trong Cloudflare Security.}
+
+\proofpic{C04b}{Ngưỡng giới hạn đăng nhập}{Quy tắc giới hạn cho phép năm request trong mười giây và áp dụng thời gian chặn mười giây.}
+
+
+\chapter{Kiểm tra mã hạ tầng}\label{app:infra}
+\markboth{Phụ lục}{Kiểm tra mã hạ tầng}
+Hai workflow chạy độc lập trong kho hạ tầng. Kết quả cho biết mã đã qua bước kiểm tra tương ứng trước khi triển khai.
+
+\proofpic{A19}{Kiểm tra Terraform trên GitHub Actions}{Kết quả của bước Terraform validation trong kho hạ tầng.}
+
+\proofpic{A21}{Kiểm tra cú pháp Ansible}{Workflow Ansible CI hoàn tất bước kiểm tra cú pháp trong lần chạy số 30.}
+
+
+\chapter{Đối chiếu các thành phần sao lưu}\label{app:backup}
+\markboth{Phụ lục}{Đối chiếu các thành phần sao lưu}
+Hai thư mục trên S3 có cùng mã định danh của bộ sao lưu. Dấu hoàn tất tương ứng xuất hiện ở \figref{dev-B18}. Quy trình khôi phục cần cả dữ liệu etcd và khóa đi kèm.
+
+\proofpic{B16}{Bản chụp etcd đã mã hóa}{Tệp cơ sở dữ liệu etcd được lưu cùng tệp SHA-256 để kiểm tra tính toàn vẹn.}
+
+\proofpic{B17}{Gói khóa khôi phục đã mã hóa}{Gói khóa khôi phục có tệp SHA-256 riêng và cùng mã thời gian với bản chụp etcd.}
+
+\proofpic{A22}{Kiểm thử mã sao lưu}{Workflow Backup tests hoàn tất trên GitHub Actions. Việc khôi phục thực tế được đánh giá ở Chương~\ref{chap:evaluation}.}
+
+
+\chapter{Kiểm tra thay đổi ở hai kho mã}\label{app:ci}
+\markboth{Phụ lục}{Kiểm tra thay đổi ở hai kho mã}
+Gitleaks kiểm tra mã nguồn ứng dụng trước khi xuất bản. Sau khi tạo pull request cập nhật digest, kho GitOps chạy bộ kiểm tra riêng cho cấu hình triển khai.
+
+\proofpic{A08}{Kiểm tra bí mật với Gitleaks}{Kết quả bước Gitleaks trong workflow Backend CI.}
+
+\proofpic{A16b}{Kiểm tra pull request cập nhật digest}{Workflow của kho GitOps báo Success cho pull request \#79 cập nhật blog-client.}
+
+
+\chapter{Lịch sử đồng bộ và di trú dữ liệu}\label{app:sync}
+\markboth{Phụ lục}{Lịch sử đồng bộ và di trú dữ liệu}
+Trong lịch sử của \texttt{blogapp-dev}, commit \texttt{d24f428} cho phép đối chiếu thay đổi ở \figref{dev-A14} với phiên bản Argo CD đã triển khai. Các Job di trú được kiểm tra riêng theo thời gian bắt đầu và hoàn tất.
+
+\proofpic{G03b}{Lịch sử triển khai blogapp-dev}{Các revision trong lịch sử đồng bộ của Argo CD, bao gồm thay đổi từ pull request \#79.}
+
+\proofpic{G06b}{Các Job di trú trước đồng bộ}{Ba Job PreSync của CommentService, PostService và UserAuthService đều có thời điểm hoàn tất.}
+
+
+\chapter{Workload và lưu trữ trên Kubernetes}\label{app:runtime}
+\markboth{Phụ lục}{Workload và lưu trữ trên Kubernetes}
+Kết quả truy vấn cho thấy số bản sao của từng Rollout, cách truy cập dịch vụ và trạng thái gắn kết lưu trữ.
+
+\proofpic{F16}{Năm Rollout ứng dụng}{Đối chiếu số bản sao mong muốn, hiện có và sẵn sàng của năm Rollout trong namespace \texttt{blogapp-dev}.}
+
+\proofpic{F05}{Ingress và Service của ứng dụng}{Danh sách Ingress và Service cho biết cổng truy cập cùng các Service active và preview.}
+
+\proofpic{F12}{Trạng thái PersistentVolumeClaim}{Các yêu cầu cấp phát lưu trữ và trạng thái liên kết với volume trong cụm.}
