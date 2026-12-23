@@ -2,7 +2,9 @@
 
 [Chi phí](cost-dev.md) · [RPO và RTO](recovery-objectives.md) · [Mô hình đe dọa](security-architecture.md) · [Giới hạn dev](production-readiness.md) · [Demo 15 phút](demo-dev.md)
 
-## Đọc trước khi vận hành · 19/12/2026
+## Đọc trước khi vận hành
+
+[Xem kiến trúc dev](../README.md#kiến-trúc-tổng-quan) và [các đường truy cập](../README.md#luồng-truy-cập-và-vận-hành) trước khi chọn runbook.
 
 - Bắt đầu từ [tiến độ](tien-do-dev.md), [kế hoạch](ke-hoach-hoan-thien-dev.md) và [phiếu Final Acceptance](final-acceptance-dev.md).
 - Bật/tắt hoặc phục hồi máy theo [nhật ký nguồn](dev-power-state.md) và [runbook](runbooks/README.md). Xác minh ID từ AWS và Terraform sau DR.

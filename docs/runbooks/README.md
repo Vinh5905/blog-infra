@@ -1,5 +1,7 @@
 # BlogApp dev runbooks
 
+**Khôi phục một phần dữ liệu** · [Bài thử RDS PITR](05-rds-pitr-selective-recovery.md) khôi phục 1.000 cặp `(id, title)` qua DB tạm. Khi lặp lại, kiểm tra xung đột trên nguồn, xác minh dữ liệu sau giao dịch rồi mới xóa DB tạm.
+
 **Khi diễn tập** · Đọc [bước 11.6](../final-acceptance-dev.md) và chốt mục tiêu dữ liệu trước khi phục hồi. Dùng runbook 05 cho dữ liệu MySQL, 06 cho volume Grafana, 07 cho trạng thái Kubernetes và 08 cho cảnh báo backup. Ghi lại cả thời điểm bắt đầu, thời điểm xác minh nghiệp vụ và tài nguyên đã dọn.
 
 Các bước chạy thủ công để dựng và vận hành môi trường dev. Đọc [tiến độ dev](../tien-do-dev.md) trước khi mở lại môi trường; trang này ghi rõ code đã có, kết quả đã nhận và phần còn chờ.
